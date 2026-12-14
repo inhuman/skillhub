@@ -48,6 +48,7 @@ import {
   organizationDirectoryEmployeeApi,
   organizationOidcLinkApi,
   organizationOidcPreauthorizationApi,
+  reviewApi,
 } from './client'
 
 beforeEach(() => {
@@ -140,6 +141,35 @@ describe('fetchText', () => {
         headers: expect.any(Headers),
       }),
     )
+  })
+})
+
+describe('review template reviewer administration API', () => {
+  it('uses the admin review-template routes with session cookies and CSRF on writes', async () => {
+    window.__SKILLHUB_RUNTIME_CONFIG__ = { apiBaseUrl: '/skillhub' }
+    vi.stubGlobal('document', { cookie: 'XSRF-TOKEN=review-xsrf' })
+    const list = { skillId: 42, reviewers: [{ userId: 'alice', displayName: 'Alice', assignedBy: 'carol', assignedAt: '2026-03-19T00:00:00Z' }] }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ code: 0, msg: 'ok', data: list }))
+      .mockResolvedValueOnce(Response.json({ code: 0, msg: 'ok', data: list }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json({ code: 0, msg: 'ok', data: { ok: true } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const base = '/skillhub/api/v1/admin/review-templates/42/reviewers'
+
+    await expect(reviewApi.listReviewers(42)).resolves.toEqual(list)
+    await expect(reviewApi.assignReviewer(42, 'alice')).resolves.toEqual(list)
+    await expect(reviewApi.revokeReviewer(42, 'alice')).resolves.toBeUndefined()
+    await expect(reviewApi.revokeReviewer(42, 'bob')).resolves.toBeUndefined()
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, base, expect.objectContaining({ headers: expect.any(Headers) }))
+    expect(fetchMock.mock.calls[1][0]).toBe(base)
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'POST', body: JSON.stringify({ userId: 'alice' }) })
+    expect(fetchMock.mock.calls[1][1].headers.get('X-XSRF-TOKEN')).toBe('review-xsrf')
+    expect(fetchMock.mock.calls[2][0]).toBe(`${base}/alice`)
+    expect(fetchMock.mock.calls[2][1]).toMatchObject({ method: 'DELETE' })
+    expect(fetchMock.mock.calls[2][1].headers.get('X-XSRF-TOKEN')).toBe('review-xsrf')
+    expect(fetchMock.mock.calls[3][0]).toBe(`${base}/bob`)
   })
 })
 

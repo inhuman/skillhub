@@ -4353,7 +4353,30 @@
     "complianceDiffViewDetails": "查看详情",
     "complianceDiffBaseRemoved": "基线版本包含该声明，待审版本已移除。",
     "complianceDiffPendingAdded": "待审版本新增了这条声明。",
-    "noDocumentation": "当前待审核版本未提供可读的说明文档。"
+    "noDocumentation": "当前待审核版本未提供可读的说明文档。",
+    "designatedReviewers": {
+      "title": "指定审核人",
+      "description": "在启用指定审核人模式时，指定可审核该技能模板的平台用户。此设置不会改变任务中批准或拒绝按钮的可见性。",
+      "loading": "正在加载指定审核人…",
+      "loadFailed": "无法加载指定审核人。",
+      "retry": "重试",
+      "empty": "尚未指定审核人。",
+      "userIdLabel": "用户 ID",
+      "userIdPlaceholder": "输入用户 ID",
+      "assignedAt": "指定于 {{date}}",
+      "assignedBy": "由 {{name}}",
+      "revoke": "撤销",
+      "revoking": "正在撤销…",
+      "revokeLabel": "撤销 {{name}}",
+      "assign": "指定",
+      "assigning": "正在指定…",
+      "assignSuccess": "已指定审核人。",
+      "assignFailed": "无法指定审核人。",
+      "revokeSuccess": "已撤销审核人。",
+      "revokeFailed": "无法撤销审核人。",
+      "userRequired": "请输入要指定的用户 ID。",
+      "alreadyAssigned": "该用户已被指定为审核人。"
+    }
   },
   "token": {
     "capabilities": "有效能力",

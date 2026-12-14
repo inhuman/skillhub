@@ -15,6 +15,8 @@ import { resolveReviewActionErrorDescription } from '@/features/review/review-er
 import { ReviewAvatarChangeSection } from '@/features/review/review-avatar-change-section'
 import { ReviewSkillChangesSection, ReviewSkillDetailSection } from '@/features/review/review-skill-detail-section'
 import { ReviewAttemptTimeline } from '@/features/review/review-attempt-timeline'
+import { DesignatedReviewersSection } from '@/features/review/designated-reviewers-section'
+import { useAuth } from '@/features/auth/use-auth'
 import { useReviewFile } from '@/features/review/use-review-file'
 import { GithubSyncReviewDiff, GithubSyncReviewEvidence } from '@/features/review/github-sync-review-source'
 import { SecurityAuditSection } from '@/features/security-audit/security-audit-section'
@@ -50,9 +52,11 @@ function ReviewDetailScreen({
 }) {
   const navigate = useNavigate()
   const { t, i18n } = useTranslation()
+  const { hasRole } = useAuth()
 
   const { data: review, isLoading } = useReviewDetail(taskId)
   const isSuiteReview = review?.subjectType === 'SUITE_VERSION'
+  const canManageDesignatedReviewers = review?.subjectType === 'SKILL_VERSION' && hasRole('SUPER_ADMIN')
   const isMetadataReview = review?.subjectType === 'SKILL_METADATA' && !review.requestedVisibility
   const isGithubSyncReview = review?.originType === 'GITHUB_SYNC'
   const returnTo = backTo
@@ -117,6 +121,7 @@ function ReviewDetailScreen({
   )
   const isApprovalBlockedByScanning = !isMetadataReview && activeReviewVersion?.status === 'SCANNING'
   const skillId = reviewSkillDetail?.skill?.id
+  const templateSkillId = review?.subjectId ?? skillId
   const versionId = review?.skillVersionId ?? activeReviewVersion?.id
   const { data: securityAudits, isLoading: isLoadingSecurityAudits, isError: isSecurityAuditsError } =
     useSecurityAudits(isMetadataReview || review?.requestedVisibility ? undefined : skillId, isMetadataReview || review?.requestedVisibility ? undefined : versionId)
@@ -368,6 +373,10 @@ function ReviewDetailScreen({
       </Tabs>
       </div>
       </div>
+
+      {canManageDesignatedReviewers && typeof templateSkillId === 'number' && (
+        <DesignatedReviewersSection skillId={templateSkillId} />
+      )}
 
       <div className="sticky bottom-0 z-20 -mx-3 mt-auto border-t border-border bg-background px-3 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-5px_16px_-12px_rgb(0_0_0/0.28)] sm:-mx-4 sm:px-4">
         {review.status === 'PENDING' && review.canReview === true ? (

@@ -679,6 +679,18 @@ export interface ReviewTask {
   autoPublicationGrantId?: string | null
 }
 
+export interface ReviewAssignment {
+  userId: string
+  displayName?: string | null
+  assignedBy?: string | null
+  assignedAt?: string
+}
+
+export interface ReviewTemplateReviewers {
+  skillId: number
+  reviewers: ReviewAssignment[]
+}
+
 export type ReviewDecisionMethod = 'HUMAN' | 'SYSTEM_AUTOMATIC'
 
 export type ReviewScope = Required<components['schemas']['ReviewScopeResponse']>

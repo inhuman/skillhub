@@ -155,7 +155,7 @@ vi.mock('@/features/review/use-review-detail', () => ({
 
 const userMock = { platformRoles: ['SKILL_ADMIN'] as string[] }
 vi.mock('@/features/auth/use-auth', () => ({
-  useAuth: () => ({ user: userMock }),
+  useAuth: () => ({ user: userMock, hasRole: (role: string) => userMock.platformRoles.includes(role) }),
 }))
 
 // Mock hooks used directly by the review-detail page for file browser sidebar
@@ -167,6 +167,12 @@ vi.mock('@/features/review/use-review-file', () => ({
 vi.mock('@/api/client', () => ({
   buildApiUrl: (path: string) => path,
   WEB_API_PREFIX: '/api/web',
+}))
+
+vi.mock('@/features/review/designated-reviewers-section', () => ({
+  DesignatedReviewersSection: ({ skillId }: { skillId: number }) => (
+    <div data-testid="designated-reviewers">reviewers-for-{skillId}</div>
+  ),
 }))
 
 import { NamespaceReviewDetailPage, ReviewDetailPage } from './review-detail'
@@ -785,4 +791,42 @@ describe('ReviewDetailPage', () => {
     expect(within(header).queryByText('1.2.0')).toBeNull()
   })
 
+
+  it('shows the designated reviewers panel only to super admins on skill version tasks', () => {
+    const task = useReviewDetailMock() as { data: Record<string, unknown> }
+    useReviewDetailMock.mockReturnValue({ ...task, data: { ...task.data, subjectType: 'SKILL_VERSION', subjectId: 42 } })
+
+    userMock.platformRoles = ['SKILL_ADMIN']
+    const nonAdmin = render(<ReviewDetailPage />)
+    expect(screen.queryByTestId('designated-reviewers')).toBeNull()
+    nonAdmin.unmount()
+
+    userMock.platformRoles = ['SUPER_ADMIN']
+    render(<ReviewDetailPage />)
+    expect(screen.getByTestId('designated-reviewers').textContent).toBe('reviewers-for-42')
+  })
+
+  it('does not show the designated reviewers panel for suite or metadata tasks', () => {
+    userMock.platformRoles = ['SUPER_ADMIN']
+    const task = useReviewDetailMock() as { data: Record<string, unknown> }
+    useReviewDetailMock.mockReturnValue({ ...task, data: { ...task.data, subjectType: 'SUITE_VERSION', subjectId: 42, subjectSlug: 'suite-demo' } })
+    const suite = render(<ReviewDetailPage />)
+    expect(screen.queryByTestId('designated-reviewers')).toBeNull()
+    suite.unmount()
+
+    useReviewDetailMock.mockReturnValue({ ...task, data: { ...task.data, subjectType: 'SKILL_METADATA', subjectId: 42 } })
+    render(<ReviewDetailPage />)
+    expect(screen.queryByTestId('designated-reviewers')).toBeNull()
+  })
+
+  it('hides approve and reject for an assigned-less admin when the server denies review', () => {
+    userMock.platformRoles = ['SUPER_ADMIN']
+    const task = useReviewDetailMock() as { data: Record<string, unknown> }
+    useReviewDetailMock.mockReturnValue({ ...task, data: { ...task.data, subjectType: 'SKILL_VERSION', subjectId: 42, canReview: false } })
+    render(<ReviewDetailPage />)
+    expect(screen.getByTestId('designated-reviewers')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^reviewWorkbench\.approve\./ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'review.reject' })).toBeNull()
+    expect(screen.getByText('reviewWorkbench.viewOnly')).toBeTruthy()
+  })
 })

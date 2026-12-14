@@ -4360,7 +4360,30 @@
     "complianceDiffViewDetails": "View details",
     "complianceDiffBaseRemoved": "This declaration exists in the base version and was removed from the pending version.",
     "complianceDiffPendingAdded": "This declaration was added in the pending version.",
-    "noDocumentation": "This review version does not include a readable documentation file."
+    "noDocumentation": "This review version does not include a readable documentation file.",
+    "designatedReviewers": {
+      "title": "Designated reviewers",
+      "description": "Assign platform users who may review this skill template while designated-reviewer mode is enabled. This does not change who can see approve or reject controls on a task.",
+      "loading": "Loading designated reviewers…",
+      "loadFailed": "Could not load the designated reviewers.",
+      "retry": "Retry",
+      "empty": "No designated reviewers yet.",
+      "userIdLabel": "User ID",
+      "userIdPlaceholder": "Enter a user ID",
+      "assignedAt": "Assigned {{date}}",
+      "assignedBy": "by {{name}}",
+      "revoke": "Revoke",
+      "revoking": "Revoking…",
+      "revokeLabel": "Revoke {{name}}",
+      "assign": "Assign",
+      "assigning": "Assigning…",
+      "assignSuccess": "Reviewer assigned.",
+      "assignFailed": "Could not assign the reviewer.",
+      "revokeSuccess": "Reviewer revoked.",
+      "revokeFailed": "Could not revoke the reviewer.",
+      "userRequired": "Enter a user ID to assign.",
+      "alreadyAssigned": "This user is already a designated reviewer."
+    }
   },
   "token": {
     "capabilities": "Capabilities",

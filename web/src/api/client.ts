@@ -18,6 +18,7 @@ import type {
   ReviewSkillDetail,
   ReviewProgressPage,
   ReviewTask,
+  ReviewTemplateReviewers,
   GithubSyncReviewSource,
   GithubSyncReviewQueueItem,
   PromotionSortBy,
@@ -74,6 +75,7 @@ import i18n from '@/i18n/config'
  * unwrapping, and exported API groups used throughout feature hooks.
  */
 export { ApiError }
+export type { ReviewAssignment, ReviewTemplateReviewers } from './types'
 
 export const WEB_API_PREFIX = '/api/web'
 
@@ -2541,6 +2543,38 @@ export const reviewApi = {
       }),
       body: JSON.stringify({ comment }),
     })
+  },
+
+  async listReviewers(skillId: number): Promise<ReviewTemplateReviewers> {
+    return fetchJson<ReviewTemplateReviewers>(`/api/v1/admin/review-templates/${encodeURIComponent(skillId)}/reviewers`)
+  },
+
+  async assignReviewer(skillId: number, userId: string): Promise<ReviewTemplateReviewers> {
+    return fetchJson<ReviewTemplateReviewers>(`/api/v1/admin/review-templates/${encodeURIComponent(skillId)}/reviewers`, {
+      method: 'POST',
+      headers: getCsrfHeaders({
+        'Content-Type': 'application/json',
+      }),
+      body: JSON.stringify({ userId }),
+    })
+  },
+
+  async revokeReviewer(skillId: number, userId: string): Promise<void> {
+    const response = await fetch(
+      buildApiUrl(`/api/v1/admin/review-templates/${encodeURIComponent(skillId)}/reviewers/${encodeURIComponent(userId)}`),
+      { method: 'DELETE', headers: getCsrfHeaders() },
+    )
+    if (response.status === 204 || response.status === 200) {
+      return
+    }
+    let message = `HTTP ${response.status}`
+    try {
+      const payload = (await response.json()) as { msg?: string }
+      if (payload?.msg) message = payload.msg
+    } catch {
+      // Non-JSON error body; keep the HTTP status message.
+    }
+    throw new ApiError(message, response.status)
   },
 }
 

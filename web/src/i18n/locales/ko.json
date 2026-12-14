@@ -4343,7 +4343,30 @@
     "complianceDiffViewDetails": "상세 보기",
     "complianceDiffBaseRemoved": "이 선언은 기준 버전에 있으며 대기 버전에서는 제거되었습니다.",
     "complianceDiffPendingAdded": "이 선언은 대기 버전에서 추가되었습니다.",
-    "noDocumentation": "이 검토 버전에는 읽을 수 있는 문서 파일이 없습니다."
+    "noDocumentation": "이 검토 버전에는 읽을 수 있는 문서 파일이 없습니다.",
+    "designatedReviewers": {
+      "title": "지정 검토자",
+      "description": "지정 검토자 모드가 활성화된 동안 이 스킬 템플릿을 검토할 수 있는 플랫폼 사용자를 지정합니다. 작업의 승인/거부 버튼 표시 여부는 변경되지 않습니다.",
+      "loading": "지정 검토자를 불러오는 중…",
+      "loadFailed": "지정 검토자를 불러올 수 없습니다.",
+      "retry": "다시 시도",
+      "empty": "아직 지정된 검토자가 없습니다.",
+      "userIdLabel": "사용자 ID",
+      "userIdPlaceholder": "사용자 ID 입력",
+      "assignedAt": "{{date}} 지정",
+      "assignedBy": "지정자: {{name}}",
+      "revoke": "취소",
+      "revoking": "취소 중…",
+      "revokeLabel": "{{name}} 취소",
+      "assign": "지정",
+      "assigning": "지정 중…",
+      "assignSuccess": "검토자가 지정되었습니다.",
+      "assignFailed": "검토자를 지정할 수 없습니다.",
+      "revokeSuccess": "검토자 지정이 취소되었습니다.",
+      "revokeFailed": "검토자 지정을 취소할 수 없습니다.",
+      "userRequired": "지정할 사용자 ID를 입력하세요.",
+      "alreadyAssigned": "이 사용자는 이미 지정된 검토자입니다."
+    }
   },
   "token": {
     "capabilities": "유효 권한",
