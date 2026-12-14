@@ -3,9 +3,11 @@ package com.iflytek.skillhub.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.iflytek.skillhub.auth.connection.ldap.LdapAccessProperties;
+import com.iflytek.skillhub.auth.connection.ldap.LdapConnectionConfiguration;
 import com.iflytek.skillhub.auth.connection.ldap.LdapDirectoryClient;
 import com.iflytek.skillhub.auth.connection.ldap.LdapDirectoryException;
 import com.iflytek.skillhub.auth.connection.ldap.LdapDirectoryIdentity;
+import com.iflytek.skillhub.auth.connection.ldap.LdapDirectoryType;
 import com.iflytek.skillhub.auth.connection.persistence.LoginConnection;
 import com.iflytek.skillhub.auth.connection.persistence.LoginConnectionRepository;
 import com.iflytek.skillhub.auth.connection.persistence.LoginConnectionStatus;
@@ -126,8 +128,11 @@ public class EnterpriseLdapAuthService {
             var identity = authenticate(active, username, password);
             var assertion = assertion(active, identity.subject(), identity.loginName(), identity.displayName(),
                     clock.instant());
-            var association = associationService.associateLdapWithAuthorityCheck(
-                    assertion, identity.email(), () -> connections.lockCurrent(active));
+            var association = jitEligible(active)
+                    ? associationService.associateLdapWithJitAuthorityCheck(
+                            assertion, identity.email(), () -> connections.lockCurrent(active))
+                    : associationService.associateLdapWithAuthorityCheck(
+                            assertion, identity.email(), () -> connections.lockCurrent(active));
             throttle.resetIdentifier(THROTTLE_CATEGORY, identifier);
             issueSession(active, association, request);
         } catch (EnterpriseIdentityAssociationException rejected) {
@@ -141,6 +146,20 @@ public class EnterpriseLdapAuthService {
             throw loginUnavailable();
         }
         return EnterpriseLoginReturnTarget.resolve(returnTo, webUrls.basePathOr(request.getContextPath()));
+    }
+
+    private boolean jitEligible(ActiveConnection active) {
+        if (!ldapAccess.isJitProvisioningEnabled()) {
+            return false;
+        }
+        LdapConnectionConfiguration configuration = active.configuration();
+        if (configuration == null || configuration.directoryType() != LdapDirectoryType.OPENLDAP) {
+            return false;
+        }
+        return organizations.findById(active.organizationId())
+                .filter(organization -> organization.getStatus() == OrganizationStatus.ACTIVE)
+                .filter(organization -> ldapAccess.allowsOrganization(organization.getSlug()))
+                .isPresent();
     }
 
     private void issueSession(ActiveConnection active, EnterpriseIdentityAssociation association,

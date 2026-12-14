@@ -339,6 +339,154 @@ class LdapDirectoryClientTest {
         return new LdapDirectoryClient(properties, () -> trustedClientSsl);
     }
 
+    private LdapDirectoryClient clientWithStableIdentifier(String attribute) {
+        LdapAccessProperties properties = approval(configuration.url());
+        properties.setStableIdentifierAttribute(attribute);
+        return trustedClient(properties);
+    }
+
+    private static Entry stableUser(String dn, String loginName, String attribute, String value, String email) {
+        return new Entry(dn, new Attribute("objectClass", "top", "inetOrgPerson"),
+                new Attribute("uid", loginName), new Attribute("displayName", "Alice Example"),
+                new Attribute("mail", email), new Attribute("userPassword", USER_PASSWORD),
+                new Attribute(attribute, value));
+    }
+
+    @Test
+    void authenticatesActiveLdapUserByConfiguredStableIdentifier() throws Exception {
+        start("ldaps", true, LdapDirectoryType.OPENLDAP, new InMemoryOperationInterceptor() { });
+        directory.add(stableUser(USER_DN, "alice", "ipaUniqueID", "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+                "alice@example.org"));
+        LdapDirectoryClient stable = clientWithStableIdentifier("ipaUniqueID");
+
+        assertThat(stable.lookup(configuration, SERVICE_PASSWORD, "alice"))
+                .isEqualTo(new LdapDirectoryIdentity("c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d", "alice",
+                        "Alice Example", "alice@example.org"));
+        assertThat(stable.authenticate(configuration, SERVICE_PASSWORD, "alice", USER_PASSWORD).subject())
+                .isEqualTo("c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d");
+    }
+
+    @Test
+    void rejectsMissingConfiguredStableIdentifierDespiteLoginAndMailAttributes() throws Exception {
+        start("ldaps", true, LdapDirectoryType.OPENLDAP, new InMemoryOperationInterceptor() { });
+        Entry employee = stableUser(USER_DN, "alice", "entryUUID", SUBJECT, "alice@example.org");
+        employee.removeAttribute("ipaUniqueID");
+        directory.add(employee);
+        LdapDirectoryClient stable = clientWithStableIdentifier("ipaUniqueID");
+
+        assertFailure(UNAVAILABLE, () -> stable.lookup(configuration, SERVICE_PASSWORD, "alice"));
+        assertFailure(UNAVAILABLE,
+                () -> stable.authenticate(configuration, SERVICE_PASSWORD, "alice", USER_PASSWORD));
+    }
+
+    @Test
+    void rejectsEmptyMalformedAndMultiValuedConfiguredStableIdentifier() throws Exception {
+        start("ldaps", true, LdapDirectoryType.OPENLDAP, new InMemoryOperationInterceptor() { });
+        directory.add(stableUser(USER_DN, "alice", "ipaUniqueID", "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+                "alice@example.org"));
+        LdapDirectoryClient stable = clientWithStableIdentifier("ipaUniqueID");
+
+        directory.modify(USER_DN, new Modification(ModificationType.REPLACE, "ipaUniqueID",
+                "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d", SECOND_SUBJECT));
+        assertFailure(UNAVAILABLE, () -> stable.lookup(configuration, SERVICE_PASSWORD, "alice"));
+        directory.modify(USER_DN, new Modification(ModificationType.REPLACE, "ipaUniqueID", " "));
+        assertFailure(UNAVAILABLE, () -> stable.lookup(configuration, SERVICE_PASSWORD, "alice"));
+        directory.modify(USER_DN, new Modification(ModificationType.REPLACE, "ipaUniqueID",
+                "not\u0000stable"));
+        assertFailure(UNAVAILABLE, () -> stable.lookup(configuration, SERVICE_PASSWORD, "alice"));
+        directory.modify(USER_DN, new Modification(ModificationType.REPLACE, "ipaUniqueID",
+                "a".repeat(129)));
+        assertFailure(UNAVAILABLE, () -> stable.lookup(configuration, SERVICE_PASSWORD, "alice"));
+        directory.modify(USER_DN, new Modification(ModificationType.REPLACE, "ipaUniqueID",
+                "\u00e9t\u00e9"));
+        assertFailure(UNAVAILABLE, () -> stable.lookup(configuration, SERVICE_PASSWORD, "alice"));
+    }
+
+    @Test
+    void canonicalizesUppercaseUuidAndThirtyTwoHexConfiguredIdentifiers() throws Exception {
+        start("ldaps", true, LdapDirectoryType.OPENLDAP, new InMemoryOperationInterceptor() { });
+        directory.add(stableUser(USER_DN, "alice", "ipaUniqueID",
+                "C1B2A3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D", "alice@example.org"));
+        LdapDirectoryClient stable = clientWithStableIdentifier("ipaUniqueID");
+
+        assertThat(stable.lookup(configuration, SERVICE_PASSWORD, "alice").subject())
+                .isEqualTo("c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d");
+
+        directory.modify(USER_DN, new Modification(ModificationType.REPLACE, "ipaUniqueID",
+                "C1B2A3D4E5F64A7B8C9D0E1F2A3B4C5D"));
+        assertThat(stable.lookup(configuration, SERVICE_PASSWORD, "alice").subject())
+                .isEqualTo("c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d");
+    }
+
+    @Test
+    void acceptsOpaqueTokenStableIdentifierAndIgnoresMailChanges() throws Exception {
+        start("ldaps", true, LdapDirectoryType.OPENLDAP, new InMemoryOperationInterceptor() { });
+        String stableId = "dir:alice@example.org";
+        directory.add(stableUser(USER_DN, "alice", "ipaUniqueID", stableId, "alice@example.org"));
+        LdapDirectoryClient stable = clientWithStableIdentifier("ipaUniqueID");
+
+        String before = stable.lookup(configuration, SERVICE_PASSWORD, "alice").subject();
+        assertThat(before).isEqualTo(stableId);
+
+        directory.modify(USER_DN, new Modification(ModificationType.REPLACE, "mail", "alice.new@example.org"));
+        var after = stable.lookup(configuration, SERVICE_PASSWORD, "alice");
+        assertThat(after.subject()).isEqualTo(before);
+        assertThat(after.email()).isEqualTo("alice.new@example.org");
+        assertThat(after.loginName()).isEqualTo("alice");
+    }
+
+    @Test
+    void defaultEntryUuidRemainsStrictForOpenLdap() throws Exception {
+        start("ldaps", true, LdapDirectoryType.OPENLDAP, new InMemoryOperationInterceptor() { });
+        directory.add(stableUser(USER_DN, "alice", "entryUUID",
+                SUBJECT.replace("-", ""), "alice@example.org"));
+
+        assertFailure(UNAVAILABLE, () -> client.lookup(configuration, SERVICE_PASSWORD, "alice"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"true", "TRUE", "True"})
+    void rejectsLockedOpenLdapAccount(String lockValue) throws Exception {
+        start("ldaps", true, LdapDirectoryType.OPENLDAP, new InMemoryOperationInterceptor() { });
+        Entry employee = stableUser(USER_DN, "alice", "entryUUID", SUBJECT, "alice@example.org");
+        employee.setAttribute("nsAccountLock", lockValue);
+        directory.add(employee);
+
+        assertFailure(INVALID_CREDENTIALS,
+                () -> client.authenticate(configuration, SERVICE_PASSWORD, "alice", USER_PASSWORD));
+        assertThat(binds.get()).isEqualTo(1);
+    }
+
+    @Test
+    void treatsFalseOrAbsentAccountLockAsActive() throws Exception {
+        start("ldaps", true, LdapDirectoryType.OPENLDAP, new InMemoryOperationInterceptor() { });
+        Entry unlocked = stableUser(USER_DN, "alice", "entryUUID", SUBJECT, "alice@example.org");
+        unlocked.setAttribute("nsAccountLock", "false");
+        directory.add(unlocked);
+
+        assertThat(client.authenticate(configuration, SERVICE_PASSWORD, "alice", USER_PASSWORD).subject())
+                .isEqualTo(SUBJECT);
+        directory.modify(USER_DN, new Modification(ModificationType.REPLACE, "nsAccountLock", "true"));
+        assertFailure(INVALID_CREDENTIALS, () -> client.lookup(configuration, SERVICE_PASSWORD, "alice"));
+        directory.modify(USER_DN, new Modification(ModificationType.DELETE, "nsAccountLock"));
+        assertThat(client.lookup(configuration, SERVICE_PASSWORD, "alice").subject()).isEqualTo(SUBJECT);
+    }
+
+    @Test
+    void activeDirectoryBranchStillIgnoresOpenLdapStableIdentifierConfig() throws Exception {
+        start("ldaps", true, LdapDirectoryType.ACTIVE_DIRECTORY, new InMemoryOperationInterceptor() { });
+        Entry employee = user(USER_DN, "alice", new Attribute("objectGUID", AD_GUID));
+        employee.setAttribute("objectClass", "top", "person", "user");
+        employee.setAttribute("sAMAccountName", "alice");
+        directory.add(employee);
+        LdapAccessProperties properties = approval(configuration.url());
+        properties.setStableIdentifierAttribute("ipaUniqueID");
+        LdapDirectoryClient stable = trustedClient(properties);
+
+        assertThat(stable.authenticate(configuration, SERVICE_PASSWORD, "alice", USER_PASSWORD).subject())
+                .isEqualTo(SUBJECT);
+    }
+
     private static LdapAccessProperties approval(String url) {
         LdapAccessProperties properties = new LdapAccessProperties();
         properties.setEnabled(true);

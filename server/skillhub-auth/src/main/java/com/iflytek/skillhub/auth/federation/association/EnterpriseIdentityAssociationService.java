@@ -150,6 +150,21 @@ public class EnterpriseIdentityAssociationService {
                 assertion, IdentityCorrelationPolicySettings.disabled(), directoryEmail));
     }
 
+    /**
+     * LDAP JIT association, only for callers that already verified the directory assertion. Keeps the
+     * regular correlation order and provisions a new JIT-sourced membership when nothing matched.
+     * The unverified directory email is never stored or used for correlation.
+     */
+    public EnterpriseIdentityAssociation associateLdapWithJitAuthorityCheck(
+            IdentityAssertion assertion, String directoryEmail, Runnable checkAuthority
+    ) {
+        if (!isLdapSubject(assertion.subject().type().value())) {
+            throw new EnterpriseIdentityAssociationException(EnterpriseIdentityAssociationFailure.NO_SAFE_MATCH);
+        }
+        return withAssociationRetry(assertion, checkAuthority, () -> associateLdapJitInTransaction(
+                assertion, directoryEmail));
+    }
+
     /** The CAS email assertion can block duplicate account creation only. */
     public EnterpriseIdentityAssociation associateCasWithAuthorityCheck(
             IdentityAssertion assertion, String assertedEmail, Runnable checkAuthority
@@ -336,6 +351,94 @@ public class EnterpriseIdentityAssociationService {
         }
         throw new EnterpriseIdentityAssociationException(
                 EnterpriseIdentityAssociationFailure.NO_SAFE_MATCH
+        );
+    }
+
+    /**
+     * LDAP assertions carry no verified email, so JIT is decided by the dedicated caller policy:
+     * an active organization plus this explicit JIT entry point. Exact binding and pre-provisioned
+     * claims keep precedence; no verified-email stage exists for LDAP.
+     */
+    private EnterpriseIdentityAssociation associateLdapJitInTransaction(
+            IdentityAssertion assertion,
+            String directoryEmail
+    ) {
+        ExternalIdentityCoordinate coordinate = ExternalIdentityCoordinate.from(assertion);
+        IdentityLoginResolution resolution = new ExternalIdentityLoginModule(
+                activation,
+                candidates(),
+                ldapJitPolicy(assertion)
+        ).resolve(assertion);
+        if (resolution instanceof IdentityLoginResolution.Matched matched) {
+            return switch (matched.stage()) {
+                case EXACT_BINDING -> useExactBinding(coordinate);
+                case PRE_PROVISIONED_SUBJECT -> claimPreProvisionedMembership(
+                        assertion,
+                        coordinate,
+                        matched.target(), directoryEmail
+                );
+                case VERIFIED_EMAIL -> throw new IllegalStateException(
+                        "Verified email is not a correlation stage for LDAP assertions"
+                );
+                case JIT_PROVISIONING -> throw new IllegalStateException(
+                        "JIT is a provisioning result, not a matched candidate stage"
+                );
+            };
+        }
+        if (resolution instanceof IdentityLoginResolution.ProvisionNew) {
+            return provisionLdapJitMembership(assertion, coordinate);
+        }
+        if (resolution instanceof IdentityLoginResolution.Conflict) {
+            throw new EnterpriseIdentityAssociationException(
+                    EnterpriseIdentityAssociationFailure.CORRELATION_CONFLICT
+            );
+        }
+        throw new EnterpriseIdentityAssociationException(
+                EnterpriseIdentityAssociationFailure.NO_SAFE_MATCH
+        );
+    }
+
+    private IdentityCorrelationPolicy ldapJitPolicy(IdentityAssertion assertion) {
+        String organizationId = assertion.organizationId().orElseThrow();
+        boolean organizationActive = organizations.findByIdForUpdate(organizationId)
+                .filter(organization -> organization.getStatus() == OrganizationStatus.ACTIVE)
+                .isPresent();
+        return new IdentityCorrelationPolicy() {
+            @Override
+            public boolean allowsVerifiedEmailCorrelation(IdentityAssertion ignored) {
+                return false;
+            }
+
+            @Override
+            public boolean allowsJitProvisioning(IdentityAssertion ignored) {
+                return organizationActive;
+            }
+        };
+    }
+
+    private EnterpriseIdentityAssociation provisionLdapJitMembership(
+            IdentityAssertion assertion,
+            ExternalIdentityCoordinate coordinate
+    ) {
+        String organizationId = coordinate.organizationId().orElseThrow();
+        String displayName = firstPresent(assertion.displayName(), assertion.loginName())
+                .orElse("Enterprise user");
+        requireBounded(displayName, 128, "displayName");
+        // The directory email is unverified, so it is never stored as the membership primary email.
+        OrganizationMembership membership = OrganizationMembership.provisioned(
+                organizationId,
+                MembershipSourceType.JIT,
+                jitSourceId(coordinate),
+                displayName,
+                null,
+                clock.instant()
+        );
+        membership = memberships.save(membership);
+        return createAccountAssociation(
+                assertion,
+                coordinate,
+                membership,
+                IdentityCorrelationStage.JIT_PROVISIONING
         );
     }
 

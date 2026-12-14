@@ -31,10 +31,12 @@ import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateParsingException;
 import java.security.cert.X509Certificate;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import javax.net.SocketFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLPeerUnverifiedException;
@@ -53,6 +55,10 @@ public class LdapDirectoryClient {
     private static final int MAX_CONCURRENT_PER_AUTHORITY = 2;
     private static final int MAX_LOGIN_LENGTH = 512;
     private static final int MAX_PASSWORD_LENGTH = 4096;
+    private static final Pattern OPENLDAP_STABLE_TOKEN = Pattern.compile("[A-Za-z0-9._:@+=-]{1,128}");
+    private static final Pattern HEX_32 = Pattern.compile("[0-9A-Fa-f]{32}");
+    private static final String DEFAULT_OPENLDAP_SUBJECT_ATTRIBUTE = "entryUUID";
+    private static final String OPENLDAP_ACCOUNT_LOCK_ATTRIBUTE = "nsAccountLock";
     private static final LDAPConnectionOptions CONNECTION_OPTIONS = connectionOptions();
     private static final Filter OPENLDAP_ENTRIES = Filter.createNOTFilter(Filter.createORFilter(
             Filter.createEqualityFilter("objectClass", "alias"),
@@ -170,14 +176,22 @@ public class LdapDirectoryClient {
         }
     }
 
-    private static DirectoryMatch findIdentity(
+    private DirectoryMatch findIdentity(
             LDAPConnection service, LdapConnectionConfiguration configuration, String loginName) {
         boolean openLdap = configuration.directoryType() == LdapDirectoryType.OPENLDAP;
         Filter filter = Filter.createANDFilter(openLdap ? OPENLDAP_ENTRIES : AD_USERS,
                 Filter.createEqualityFilter(configuration.loginAttribute(), loginName));
-        String subjectAttribute = openLdap ? "entryUUID" : "objectGUID";
+        String subjectAttribute = openLdap
+                ? accessProperties.getStableIdentifierAttribute() : "objectGUID";
         SearchResultEntry entry = search(service, configuration.baseDn(), SearchScope.SUB, filter,
-                subjectAttribute, "displayName", "mail");
+                openLdap
+                        ? new String[]{subjectAttribute, OPENLDAP_ACCOUNT_LOCK_ATTRIBUTE, "displayName", "mail"}
+                        : new String[]{subjectAttribute, "displayName", "mail"});
+        return match(entry, configuration, loginName, openLdap, subjectAttribute);
+    }
+
+    private DirectoryMatch match(SearchResultEntry entry, LdapConnectionConfiguration configuration,
+                                 String loginName, boolean openLdap, String subjectAttribute) {
         if (entry == null) {
             throw new LdapDirectoryException(INVALID_CREDENTIALS);
         }
@@ -185,9 +199,79 @@ public class LdapDirectoryClient {
         if (!dn.isDescendantOf(parsedDn(configuration.baseDn()), true) || dn.equals(parsedDn(configuration.bindDn()))) {
             throw new LdapDirectoryException(INVALID_CREDENTIALS);
         }
-        String subject = openLdap ? entryUuid(entry) : objectGuid(entry);
+        if (openLdap && accountLocked(entry)) {
+            throw new LdapDirectoryException(INVALID_CREDENTIALS);
+        }
+        String subject = openLdap ? stableIdentifier(entry, subjectAttribute) : objectGuid(entry);
         return new DirectoryMatch(dn, new LdapDirectoryIdentity(subject, loginName,
                 optionalProfileValue(entry, "displayName", 512), optionalProfileValue(entry, "mail", 320)));
+    }
+
+    private static boolean accountLocked(SearchResultEntry entry) {
+        String[] values = entry.getAttributeValues(OPENLDAP_ACCOUNT_LOCK_ATTRIBUTE);
+        if (values == null) {
+            return false;
+        }
+        for (String value : values) {
+            if (value != null && value.strip().equalsIgnoreCase("true")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Strict canonicalization of the stable directory identifier; no fallback to login or profile attributes. */
+    private static String stableIdentifier(SearchResultEntry entry, String attribute) {
+        String[] values = entry.getAttributeValues(attribute);
+        if (values == null || values.length != 1 || values[0] == null || values[0].isBlank()) {
+            throw new LdapDirectoryException(UNAVAILABLE);
+        }
+        String value = values[0];
+        if (DEFAULT_OPENLDAP_SUBJECT_ATTRIBUTE.equalsIgnoreCase(attribute)) {
+            return entryUuid(value);
+        }
+        String canonicalUuid = canonicalUuidOrNull(value);
+        if (canonicalUuid != null) {
+            return canonicalUuid;
+        }
+        if (OPENLDAP_STABLE_TOKEN.matcher(value).matches()) {
+            return value;
+        }
+        throw new LdapDirectoryException(UNAVAILABLE);
+    }
+
+    private static String canonicalUuidOrNull(String value) {
+        if (value.length() == 36) {
+            try {
+                String canonical = UUID.fromString(value).toString();
+                if (canonical.equalsIgnoreCase(value)) {
+                    return canonical;
+                }
+            } catch (IllegalArgumentException invalid) {
+                return null;
+            }
+            return null;
+        }
+        if (HEX_32.matcher(value).matches()) {
+            String lower = value.toLowerCase(Locale.ROOT);
+            return lower.substring(0, 8) + "-" + lower.substring(8, 12) + "-" + lower.substring(12, 16)
+                    + "-" + lower.substring(16, 20) + "-" + lower.substring(20);
+        }
+        return null;
+    }
+
+    private static String entryUuid(String value) {
+        if (value.length() == 36) {
+            try {
+                String canonical = UUID.fromString(value).toString();
+                if (canonical.equalsIgnoreCase(value)) {
+                    return canonical;
+                }
+            } catch (IllegalArgumentException exception) {
+                throw new LdapDirectoryException(UNAVAILABLE);
+            }
+        }
+        throw new LdapDirectoryException(UNAVAILABLE);
     }
 
     private static SearchResultEntry search(LDAPConnection connection, String baseDn, SearchScope scope,
@@ -213,21 +297,6 @@ public class LdapDirectoryClient {
         } catch (LDAPException exception) {
             throw new LdapDirectoryException(UNAVAILABLE);
         }
-    }
-
-    private static String entryUuid(SearchResultEntry entry) {
-        String[] values = entry.getAttributeValues("entryUUID");
-        if (values != null && values.length == 1 && values[0].length() == 36) {
-            try {
-                String canonical = UUID.fromString(values[0]).toString();
-                if (canonical.equalsIgnoreCase(values[0])) {
-                    return canonical;
-                }
-            } catch (IllegalArgumentException exception) {
-                throw new LdapDirectoryException(UNAVAILABLE);
-            }
-        }
-        throw new LdapDirectoryException(UNAVAILABLE);
     }
 
     private static String objectGuid(SearchResultEntry entry) {
