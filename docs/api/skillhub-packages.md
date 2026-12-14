@@ -157,10 +157,17 @@ installing.
   publishing a new version (via the edit-proposal flow, §5.4).
 - `latest` resolves to:
   - the version referenced by `latestVersionId` **only when that version is
-    PUBLISHED and installable**;
-  - otherwise `resolveVersion` falls back to the newest PUBLISHED installable
-    version, and when none exists the request fails with
-    `error.skill.version.latest.unavailable` / `error.skill.version.notPublished`.
+    PUBLISHED**;
+  - otherwise `resolveVersion` falls back to the newest PUBLISHED (non-yanked)
+    version; when none exists it fails with `404`
+    (`error.skill.version.latest.unavailable` or `error.skill.notFound` for a
+    template with no published version);
+  - `downloadLatest` does **not** fall back across versions: a raw
+    `latestVersionId` that points at a non-published version is refused with
+    `403 error.skill.access.denied` for anonymous/non-manager callers, while the
+    responsible user/manager keeps the preview path. In normal publication
+    flows `latestVersionId` keeps pointing at the previous PUBLISHED version
+    while a new version is in review, so public `latest` keeps serving it.
 - **Yanked** behavior: a version with `yankedAt` set, or a PUBLISHED version
   whose stored download is not ready, is **not installable**. It can no longer
   be resolved or downloaded (`400 error.skill.version.notDownloadable`) and is
@@ -263,6 +270,11 @@ typed domain error.
 
 ### 4.1 Public read endpoints (anonymous allowed, published only)
 
+Anonymous search and public listings (`/api/v1/search`, `/api/v1/skills`,
+`/api/web/skills`, and the compat search/list calls) return only templates that
+have at least one PUBLISHED, non-yanked version; a draft/pending-only template
+is excluded from the result set entirely (not just from its version list).
+
 | Method & path | Purpose |
 |---|---|
 | `GET /api/v1/search?q=&page=&limit=` | ClawHub-style search (compat). Wrapped in `{results:[...]}`. |
@@ -304,9 +316,14 @@ Anonymous read semantics that must be honoured by servers and clients:
 - `.../versions/{version}/download` for a non-published version is refused
   (`403` for pending/rejected/uploaded/draft; `403` for scanning/scan-failed/
   yanked when the caller is not the owner/manager) with no content.
-- `.../resolve` with an explicit non-published version fails
-  (`400 error.skill.version.notPublished` or `400 error.skill.version.notDownloadable`);
-  a PUBLISHED explicit version resolves normally.
+- `.../resolve` with an explicit non-published version fails with `404
+  error.skill.version.notFound`; an explicit PUBLISHED but not-installable
+  (yanked / not download-ready) version fails with `400
+  error.skill.version.notDownloadable`. A PUBLISHED explicit version resolves
+  normally. Version metadata, file lists, and file reads
+  (`.../versions/{version}`, `.../files`, `.../file`) answer the same `404
+  error.skill.version.notFound` for non-published versions when the caller
+  cannot manage the template.
 - A template with no published version at all is `404` (`error.skill.notFound`)
   on public detail/list/download/resolve when it is not owned by the caller.
 - `200` download responses carry `Content-Disposition:
@@ -339,8 +356,10 @@ POST /api/cli/v1/skills/{namespace}/publish
 - Response `200`: `PublishResponse` —
   `{skillId, namespace, slug, version, status, fileCount, totalSize}`. `status`
   is `PENDING_REVIEW` for `PUBLIC`/`NAMESPACE_ONLY` submissions that require
-  review, or `PUBLISHED`/`UPLOADED` for auto-publish/private paths as
-  configured.
+  review, or `UPLOADED` for `PRIVATE`. With designated-reviewer mode enabled
+  (the default, see §7) there is no role-based auto-publish: a `SUPER_ADMIN`
+  publish of a `PUBLIC`/`NAMESPACE_ONLY` version also creates a
+  `PENDING_REVIEW` task and requires an assigned reviewer's approval.
 - Also available: `POST /api/v1/skills/package-preview` (`skill:submit`) for
   pre-publish metadata extraction, and
   `POST /api/cli/v1/skills/{namespace}/publish/validate` (dry run).
@@ -364,9 +383,14 @@ POST /api/web/skills/{namespace}/{slug}/proposals
 - Behaviour: creates a **PENDING_REVIEW** version under the existing template
   against `baseVersion`. It does **not** change the published version or
   `latest`.
-- Stale base: if `baseVersion` is not the template's current published version
-  (a newer version has been published in the meantime), the request fails with
-  `409 error.request.conflict` and nothing is changed.
+- `baseVersion` is required and must equal the template's current latest
+  published version string, otherwise the request fails with
+  `409 error.skill.proposal.staleBase` and nothing is changed. Any
+  authenticated user may propose; ownership and namespace roles are not
+  required. The proposed version number must be new (`400
+  error.skill.version.exists` otherwise) and the package `name` must match the
+  template slug (`400 error.skill.proposal.slugMismatch`). Proposals to a
+  private template are refused (`400 error.skill.proposal.private`).
 - Response `200`: the existing publish response shape
   (`PublishResponse`) with `status: "PENDING_REVIEW"` — `{skillId, namespace,
   slug, version, status, fileCount, totalSize}`.
@@ -398,7 +422,13 @@ The `/api/web/reviews/...` routes are equivalent.
   in the reviewer list for that template, and only by an explicit decision —
   there is no automatic approval.
 - A double decision fails (the task is no longer `PENDING`); a stale base at
-  approval fails with `409`.
+  approval fails with `409 review.approve.staleBase` and leaves the published
+  release and `latest` unchanged. A reviewer who was revoked or removed from
+  the list before deciding gets `403 review.no_permission`; adding or removing
+  reviewers applies immediately to pending tasks.
+- Platform oversight (`SUPER_ADMIN`, `SKILL_ADMIN`) may read the review center
+  and review detail, but only a currently assigned reviewer may approve or
+  return a `SKILL_VERSION` task.
 - `approve` body `{comment?}`; `reject` body `{comment}` — a return/comment is
   required for rejection (`400` when missing/blank).
 - List response `data`: `PageResponse<ReviewTaskResponse>` (`{items,total,page,
@@ -407,7 +437,15 @@ The `/api/web/reviews/...` routes are equivalent.
 - Review-bound package access (for the assigned reviewer) is through
   `/reviews/{id}/download` and `/reviews/{id}/file`, not through public
   download URLs.
-- Auto-publication is disabled when designated-reviewer mode is on.
+- Auto-publication (`TeamAutoPublicationPolicy`/`TeamAutoPublicationService`)
+  is disabled when designated-reviewer mode is on; automatic eligibility is
+  never captured for new submissions and `approveAutomatically` is a no-op.
+- Approval publishes a **new** version and moves `latest` to it; the previous
+  published version row, its files and its fingerprint are not modified and
+  remain downloadable by explicit version number.
+- The reviewer sees added/changed/removed files in the review detail
+  comparison against the published base version (for an assigned reviewer
+  without any namespace role as well).
 
 ### 4.5 Reviewer assignment (admin session only, `SUPER_ADMIN`)
 
@@ -452,8 +490,9 @@ DELETE /api/v1/admin/review-templates/{skillId}/reviewers/{userId}
 | `401` | Anonymous write or review/admin access with no identity; invalid/expired bearer | `error.auth.required` |
 | `403` | Authenticated but not allowed: private/namespace-only skill for anonymous/non-member, non-published version for anonymous, token missing required scope | `error.forbidden`; `error.skill.access.denied`; `error.apiToken.scope.missing` (with `errorArgs:[scope]`) |
 | `404` | Unknown namespace/slug; a skill with no published version on a public read; unpublished/unknown target on compat download; unreadable slug candidate | `error.skill.notFound` |
-| `409` | Ambiguous slug selection (`error.skill.selectionRequired`); stale `baseVersion` at proposal/approval; concurrent update (`error.request.conflict`) | conflict |
-| `400` | Invalid package/frontmatter/limits; version not published (`error.skill.version.notPublished`); version not downloadable/yanked (`error.skill.version.notDownloadable`); missing warnings confirmation; invalid `baseVersion`; missing reject comment | validation/domain errors |
+| `404` | Non-published version metadata/files/file read/resolve for a caller who cannot manage the template; no published version for a latest resolve | `error.skill.version.notFound`; `error.skill.version.latest.unavailable` |
+| `409` | Ambiguous slug selection (`error.skill.selectionRequired`); stale `baseVersion` at proposal (`error.skill.proposal.staleBase`) or approval (`review.approve.staleBase`); concurrent update (`error.request.conflict`) | conflict |
+| `400` | Invalid package/frontmatter/limits; version not downloadable/yanked (`error.skill.version.notDownloadable`); missing warnings confirmation; invalid/absent `baseVersion` (`error.skill.proposal.baseRequired`, `error.skill.proposal.slugMismatch`); proposal to a private template (`error.skill.proposal.private`); missing reject comment (`review.reject.commentRequired`) | validation/domain errors |
 | `429` | Rate limit exceeded | `error.request.rateLimited` |
 
 Anonymous must never receive package content, version metadata, or a redirect
@@ -468,3 +507,20 @@ All fixtures are synthetic (`global/example-template`, users `alice`, `bob`,
 `carol`, domains `example.com` / `example.invalid`). See
 [`fixtures/skillhub-packages/README.md`](./fixtures/skillhub-packages/README.md)
 for positive/negative classification and field-set notes.
+
+
+---
+
+## 7. Deployment switches for these features
+
+| Property | Env / default | Effect |
+|---|---|---|
+| `skillhub.review.designated-reviewers-enabled` | `SKILLHUB_REVIEW_DESIGNATED_REVIEWERS_ENABLED`, default `true` | Enables designated-reviewer publication: per-template reviewer list, assigned-only decisions, one explicit approval, stale-base conflict, no automatic publication and no role-based publish bypass. Set `false` to keep stock namespace review rules. |
+| `skillhub.auth.enterprise.ldap.jit-provisioning-enabled` | `SKILLHUB_AUTH_ENTERPRISE_LDAP_JIT_PROVISIONING_ENABLED`, default `true` | Enables first-login provisioning for a verified OpenLDAP assertion, only when LDAP is enabled, the organization is allowlisted, and an active OpenLDAP connection is used. Disable to require manual pre-registration. |
+| `skillhub.auth.enterprise.ldap.stable-identifier-attribute` | `SKILLHUB_AUTH_ENTERPRISE_LDAP_STABLE_IDENTIFIER_ATTRIBUTE`, default `entryUUID` | Directory attribute carrying the stable subject identifier for OpenLDAP connections (for example `ipaUniqueID`). Strictly canonicalized, exactly one value required; `uid`, `mail`, `email`, `userPrincipalName`, `sAMAccountName`, `cn`, `displayName` and `objectGUID` are rejected as substitutes. The AD `objectGUID` branch is unchanged. |
+| `skillhub.auth.enterprise.ldap.allowed-organizations` | `SKILLHUB_AUTH_ENTERPRISE_LDAP_ALLOWED_ORGANIZATIONS` | Organization slug allowlist; JIT and LDAP login are effective only inside it. |
+
+Reviewer assignment is performed by the platform administrator role
+(`SUPER_ADMIN`) through `/api/v1/admin/review-templates/{skillId}/reviewers`.
+The schema additions are in `V100__template_reviewer_assignments.sql`
+(`skill_reviewer_assignment` table and `review_task.base_version_id`).

@@ -53,13 +53,13 @@
         "headers": {}
       },
       "response": {
-        "status": 400,
+        "status": 404,
         "headers": {
           "Content-Type": "application/json"
         },
         "body": {
-          "code": 400,
-          "msg": "Version is not published: 1.1.0",
+          "code": 404,
+          "msg": "Version not found: 1.1.0",
           "data": null,
           "timestamp": "2026-01-03T11:00:02Z",
           "requestId": "req-example-denied-003"
@@ -84,6 +84,27 @@
           "data": null,
           "timestamp": "2026-01-03T11:00:03Z",
           "requestId": "req-example-denied-004"
+        }
+      }
+    },
+    {
+      "description": "Anonymous reads metadata/files of an unpublished version: 404 without disclosing version state.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/skills/global/example-template/versions/1.1.0",
+        "headers": {}
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "code": 404,
+          "msg": "Version not found: 1.1.0",
+          "data": null,
+          "timestamp": "2026-01-03T11:00:03Z",
+          "requestId": "req-example-denied-006"
         }
       }
     },

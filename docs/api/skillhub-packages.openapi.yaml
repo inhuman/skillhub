@@ -157,7 +157,7 @@ paths:
       tags: [Public Reads]
       summary: Version metadata
       operationId: getSkillVersionDetail
-      description: A non-published version is refused for anonymous callers (400 error.skill.version.notPublished).
+      description: A non-published version is 404 (error.skill.version.notFound) for callers who cannot manage the template.
       security:
         - {}
         - sessionAuth: []
@@ -228,7 +228,9 @@ paths:
       operationId: resolveSkillVersion
       description: >-
         Resolves an exact version, tag, or implicit latest into a concrete
-        published download target. Non-published explicit versions are refused.
+        published download target. Non-published explicit versions are 404
+        (error.skill.version.notFound); an unpublished raw latest pointer falls
+        back to the newest PUBLISHED installable version.
       security:
         - {}
         - sessionAuth: []
@@ -881,13 +883,13 @@ components:
           schema: {type: string, format: uri}
           example: 'https://download.example.invalid/object/packages/101/1001/bundle.zip'
     BadRequest:
-      description: Invalid input, non-published/invalid version, or package validation failure
+      description: Invalid input, unavailable/yanked version, or package validation failure
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorEnvelope'}
           example:
             code: 400
-            msg: 'Version is not published: 1.1.0'
+            msg: "Version '1.0.0' is not available for download"
             data: null
             timestamp: '2026-01-03T11:00:02Z'
             requestId: req-example-denied-003
@@ -925,7 +927,10 @@ components:
                 timestamp: '2026-01-03T12:00:04Z'
                 requestId: req-example-anon-005
     NotFound:
-      description: Unknown or unpublished template/version
+      description: >-
+        Unknown namespace/slug or template with no published version
+        (error.skill.notFound); non-published version metadata/files/resolve for
+        callers who cannot manage the template (error.skill.version.notFound).
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorEnvelope'}
