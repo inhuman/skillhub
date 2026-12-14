@@ -522,5 +522,5 @@ for positive/negative classification and field-set notes.
 
 Reviewer assignment is performed by the platform administrator role
 (`SUPER_ADMIN`) through `/api/v1/admin/review-templates/{skillId}/reviewers`.
-The schema additions are in `V100__template_reviewer_assignments.sql`
+The schema additions are in `V146__template_reviewer_assignments.sql`
 (`skill_reviewer_assignment` table and `review_task.base_version_id`).
