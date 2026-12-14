@@ -156,7 +156,7 @@ export function DesignatedReviewersSection({ skillId, disabled = false }: { skil
           <Label htmlFor={inputId} className="text-xs font-medium">{t('review.designatedReviewers.userIdLabel')}</Label>
           <Input
             id={inputId}
-            data-analytics-id="review.reviewers.userId"
+            data-analytics-id="review.reviewers.user"
             data-testid="designated-reviewers-user-id"
             value={userId}
             placeholder={t('review.designatedReviewers.userIdPlaceholder')}
