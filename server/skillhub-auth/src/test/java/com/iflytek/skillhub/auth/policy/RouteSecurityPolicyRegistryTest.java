@@ -659,6 +659,19 @@ class RouteSecurityPolicyRegistryTest {
     }
 
     @Test
+    void editProposalsRequireAuthenticationAndSubmitScope() {
+        for (String prefix : List.of("/api/v1", "/api/web")) {
+            String route = prefix + "/skills/global/example-template/proposals";
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("POST", route));
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("GET", route));
+            assertFalse(registry.authorizeApiToken("POST", route, Set.of("skill:read")).allowed());
+            assertTrue(registry.authorizeApiToken("POST", route, Set.of("skill:submit")).allowed());
+        }
+    }
+
+    @Test
     void reviewAndAdminRoutesAreSessionOnlyAndNeverReachableWithClientScopes() {
         Set<String> clientScopes = Set.of("skill:read", "skill:submit");
         // Review workflow is authenticated-only (fallback) and has no API-token policy at all.

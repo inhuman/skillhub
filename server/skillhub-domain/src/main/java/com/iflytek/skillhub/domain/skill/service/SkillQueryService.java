@@ -10,6 +10,7 @@ import com.iflytek.skillhub.domain.review.PromotionRequestRepository;
 import com.iflytek.skillhub.domain.review.ReviewTaskRepository;
 import com.iflytek.skillhub.domain.review.ReviewTaskStatus;
 import com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException;
+import com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException;
 import com.iflytek.skillhub.domain.shared.exception.DomainForbiddenException;
 import com.iflytek.skillhub.domain.skill.*;
 import com.iflytek.skillhub.domain.user.UserAccount;
@@ -1066,7 +1067,7 @@ public class SkillQueryService {
         List<SkillVersion> publishedVersions = skillVersionRepository.findBySkillIdAndStatus(
                 skill.getId(), SkillVersionStatus.PUBLISHED);
         if (publishedVersions.isEmpty()) {
-            throw new DomainBadRequestException("error.skill.version.latest.unavailable", skill.getSlug());
+            throw new DomainNotFoundException("error.skill.version.latest.unavailable", skill.getSlug());
         }
 
         if (hash != null && !hash.isBlank()) {
@@ -1082,13 +1083,28 @@ public class SkillQueryService {
     }
 
     private SkillVersion resolveLatestVersion(Skill skill) {
-        if (skill.getLatestVersionId() == null) {
-            throw new DomainBadRequestException("error.skill.version.latest.unavailable", skill.getSlug());
+        if (skill.getLatestVersionId() != null) {
+            SkillVersion latestVersion = skillVersionRepository.findById(skill.getLatestVersionId())
+                    .orElseThrow(() -> new DomainNotFoundException("error.skill.version.latest.notFound"));
+            if (latestVersion.getStatus() == SkillVersionStatus.PUBLISHED) {
+                return latestVersion;
+            }
         }
-        SkillVersion latestVersion = skillVersionRepository.findById(skill.getLatestVersionId())
-                .orElseThrow(() -> new DomainBadRequestException("error.skill.version.latest.notFound"));
-        assertPublishedVersion(latestVersion, latestVersion.getVersion());
-        return latestVersion;
+        // Public "latest" means newest published version; a raw pointer at a draft/pending/scanning
+        // version must not turn latest resolution into an unpublished read.
+        java.util.Comparator<SkillVersion> newestPublished = java.util.Comparator
+                .comparing(SkillVersion::getPublishedAt,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                .thenComparing(SkillVersion::getCreatedAt,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                .thenComparing(SkillVersion::getId,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()));
+        return skillVersionRepository.findBySkillIdAndStatus(skill.getId(), SkillVersionStatus.PUBLISHED)
+                .stream()
+                .filter(candidate -> candidate.getYankedAt() == null)
+                .max(newestPublished)
+                .orElseThrow(() -> new DomainNotFoundException(
+                        "error.skill.version.latest.unavailable", skill.getSlug()));
     }
 
     private String computeFingerprint(SkillVersion version) {
@@ -1222,7 +1238,9 @@ public class SkillQueryService {
 
     private void assertPublishedVersion(SkillVersion version, String versionStr) {
         if (version.getStatus() != SkillVersionStatus.PUBLISHED) {
-            throw new DomainBadRequestException("error.skill.version.notPublished", versionStr);
+            // Unpublished versions are outside the public read contract: the same 404 as a
+            // missing version, without disclosing draft or review state.
+            throw new DomainNotFoundException("error.skill.version.notFound", versionStr);
         }
     }
 
@@ -1246,6 +1264,6 @@ public class SkillQueryService {
         if (canManageRestrictedSkill(skill, currentUserId, userNsRoles)) {
             return;
         }
-        throw new DomainBadRequestException("error.skill.version.notPublished", versionStr);
+        throw new DomainNotFoundException("error.skill.version.notFound", versionStr);
     }
 }

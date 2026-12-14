@@ -562,7 +562,7 @@ class SkillQueryServiceTest {
         when(skillRepository.findByNamespaceIdAndSlug(1L, skillSlug)).thenReturn(List.of(skill));
         when(skillVersionRepository.findBySkillIdAndVersion(1L, version)).thenReturn(Optional.of(skillVersion));
 
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () ->
                 service.listFiles(namespaceSlug, skillSlug, version, callerId, userNsRoles));
     }
 
@@ -1638,7 +1638,7 @@ class SkillQueryServiceTest {
         when(skillRepository.findByNamespaceIdAndSlug(1L, skillSlug)).thenReturn(List.of(skill));
         when(skillVersionRepository.findBySkillIdAndVersion(1L, version)).thenReturn(Optional.of(pending));
 
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () ->
                 service.getVersionDetail(namespaceSlug, skillSlug, version, viewerId, userNsRoles));
     }
 
@@ -1817,11 +1817,11 @@ class SkillQueryServiceTest {
         when(skillVersionRepository.findBySkillIdAndVersion(1L, "1.1.0")).thenReturn(Optional.of(pending));
         when(skillVersionRepository.findBySkillIdAndVersion(1L, "1.0.0")).thenReturn(Optional.of(published));
 
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () ->
                 service.getVersionDetail("global", "demo", "1.1.0", null, Map.of()));
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () ->
                 service.listFiles("global", "demo", "1.1.0", null, Map.of()));
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () ->
                 service.getFileContent("global", "demo", "1.1.0", "SKILL.md", null, Map.of()));
         // The published version remains readable anonymously.
         SkillQueryService.SkillVersionDetailDTO detail =
@@ -1847,7 +1847,7 @@ class SkillQueryServiceTest {
         when(skillRepository.findByNamespaceIdAndSlug(1L, "demo")).thenReturn(List.of(skill));
         when(skillVersionRepository.findBySkillIdAndVersion(1L, "1.1.0")).thenReturn(Optional.of(pending));
 
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () ->
                 service.resolveVersion("global", "demo", "1.1.0", null, null, null, Map.of()));
         verifyNoInteractions(skillFileRepository);
     }

@@ -355,6 +355,14 @@ public class PostgresFullTextQueryService implements SearchQueryService, SkillDi
             sql.append("AND latest.download_ready = TRUE ");
             sql.append("AND latest.yanked_at IS NULL ");
         }
+        if (query.visibilityScope().userId() == null) {
+            // Anonymous search and public lists only ever surface templates that have at least
+            // one published version; a draft-only row must stay invisible.
+            sql.append("AND EXISTS (SELECT 1 FROM skill_version published_version ")
+                    .append("WHERE published_version.skill_id = s.id ")
+                    .append("AND published_version.status = 'PUBLISHED' ")
+                    .append("AND published_version.yanked_at IS NULL) ");
+        }
         sql.append("AND (n.status <> 'ARCHIVED' ");
         if (query.visibilityScope().userId() != null) {
             sql.append("OR d.namespace_id IN :memberNamespaceIds ");
