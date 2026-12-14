@@ -345,8 +345,11 @@ public class ReviewSkillDetailAppService {
         if (!reviewService.canViewReview(task, userId, namespace.getType(), namespaceRoles, platformRoles)) {
             throw new DomainForbiddenException("review.no_permission");
         }
-        return new ReviewAccessContext(task, namespace, userId,
-                reviewService.canReviewNamespace(task, userId, namespace.getType(), namespaceRoles, platformRoles));
+        // A designated reviewer may decide the task without holding a namespace role, and still
+        // needs the base-version diff to review added, changed and removed files.
+        boolean reviewer = reviewService.canReview(task, userId, namespace.getType(), namespaceRoles, platformRoles)
+                || reviewService.canReviewNamespace(task, userId, namespace.getType(), namespaceRoles, platformRoles);
+        return new ReviewAccessContext(task, namespace, userId, reviewer);
     }
 
     private SkillFileResponse toFileResponse(SkillFile file) {

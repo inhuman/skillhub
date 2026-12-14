@@ -310,6 +310,44 @@ class ReviewSkillDetailAppServiceTest {
     }
 
     @Test
+    void designatedReviewerWithoutNamespaceRoleStillSeesBaseDiff() {
+        ReviewTask task = createReviewTask(42L, 101L, 20L, "submitter");
+        Namespace namespace = createNamespace(20L, "team-a");
+        Skill skill = createSkill(101L, 20L, "skill-a");
+        SkillVersion pending = createVersion(101L, 101L, "2.0.0", SkillVersionStatus.PENDING_REVIEW);
+        pending.setParsedMetadataJson("{\"name\":\"skill-a\",\"description\":\"new\"}");
+        SkillVersion published = createVersion(100L, 101L, "1.0.0", SkillVersionStatus.PUBLISHED);
+        published.setParsedMetadataJson("{\"name\":\"skill-a\",\"description\":\"old\"}");
+        published.setPublishedAt(Instant.parse("2020-01-01T00:00:00Z"));
+        given(reviewTaskRepository.findById(42L)).willReturn(Optional.of(task));
+        given(namespaceRepository.findById(20L)).willReturn(Optional.of(namespace));
+        given(rbacService.getUserRoleCodes("reviewer")).willReturn(Set.of());
+        given(reviewService.canViewReview(task, "reviewer", namespace.getType(), Map.of(), Set.of())).willReturn(true);
+        given(reviewService.canReview(task, "reviewer", namespace.getType(), Map.of(), Set.of())).willReturn(true);
+        given(skillQueryService.getReviewSkillSnapshot(101L, false)).willReturn(
+                new SkillQueryService.ReviewSkillSnapshotDTO(skill, "Owner", pending, published,
+                        List.of(pending, published), List.of(
+                                new SkillFile(101L, "changed.md", 12L, "text/markdown", "new", "new"),
+                                new SkillFile(101L, "added.md", 2L, "text/plain", "added", "added")),
+                        "README.md", null));
+        given(skillQueryService.getReviewSkillSnapshot(100L, false)).willReturn(
+                new SkillQueryService.ReviewSkillSnapshotDTO(skill, "Owner", published, published,
+                        List.of(published), List.of(
+                                new SkillFile(100L, "changed.md", 11L, "text/markdown", "old", "old"),
+                                new SkillFile(100L, "removed.md", 2L, "text/plain", "removed", "removed")),
+                        "README.md", null));
+
+        ReviewSkillDetailResponse response = service.getReviewSkillDetail(42L, "reviewer", Map.of(), false);
+
+        assertThat(response.comparison()).isNotNull();
+        assertThat(response.comparison().baseVersion()).isEqualTo("1.0.0");
+        assertThat(response.comparison().files()).extracting("path", "changeType").containsExactly(
+                org.assertj.core.groups.Tuple.tuple("added.md", "ADDED"),
+                org.assertj.core.groups.Tuple.tuple("changed.md", "MODIFIED"),
+                org.assertj.core.groups.Tuple.tuple("removed.md", "REMOVED"));
+    }
+
+    @Test
     void readableSubmitterDoesNotGainPrivatePublishedHistory() {
         ReviewTask task = createReviewTask(42L, 101L, 20L, "submitter");
         Namespace namespace = createNamespace(20L, "team-a");
