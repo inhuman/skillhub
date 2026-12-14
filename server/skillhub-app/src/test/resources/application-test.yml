@@ -44,6 +44,9 @@ spring:
 skillhub:
   scheduling:
     enabled: false
+  review:
+    # Stock review rules stay the default for existing fixtures; designated-reviewer tests opt in.
+    designated-reviewers-enabled: false
   auth:
     enforce-active-user-check: false
   access-policy:

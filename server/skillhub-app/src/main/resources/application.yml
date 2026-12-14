@@ -216,6 +216,11 @@ skillhub:
     lease-duration: ${SKILLHUB_GITHUB_SYNC_LEASE_DURATION:PT5M}
     repository-check-interval: ${SKILLHUB_GITHUB_SYNC_REPOSITORY_CHECK_INTERVAL:PT24H}
 
+  review:
+    # Designated-reviewer mode: a template version is published only by one explicit approval
+    # from a reviewer assigned to that template; automatic publication is off and platform
+    # roles cannot approve without an assignment. Disable to keep stock namespace review rules.
+    designated-reviewers-enabled: ${SKILLHUB_REVIEW_DESIGNATED_REVIEWERS_ENABLED:true}
   suite:
     # Fail closed for deployment modes whose upgrade topology is unknown. Single-instance
     # distributions explicitly enable this after ruling out mixed application versions.

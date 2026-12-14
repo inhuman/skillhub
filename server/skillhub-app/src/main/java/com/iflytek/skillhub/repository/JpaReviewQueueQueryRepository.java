@@ -119,6 +119,13 @@ public class JpaReviewQueueQueryRepository implements ReviewQueueQueryRepository
         StringBuilder where = new StringBuilder(" WHERE ");
         if (platformReviewer) {
             where.append("TRUE");
+        } else if (filter.reviewerUserId() != null && !filter.reviewerUserId().isBlank()) {
+            // Designated-reviewer queue: only pending template work assigned to this reviewer.
+            where.append("task.subject_type = 'SKILL_VERSION' AND task.skill_id IN (")
+                    .append("SELECT assignment.skill_id FROM skill_reviewer_assignment assignment ")
+                    .append("WHERE assignment.reviewer_user_id = :reviewerUserId ")
+                    .append("AND assignment.status = 'ACTIVE')");
+            parameters.put("reviewerUserId", filter.reviewerUserId());
         } else if (managedNamespaceIds.isEmpty()) {
             where.append("FALSE");
         } else {

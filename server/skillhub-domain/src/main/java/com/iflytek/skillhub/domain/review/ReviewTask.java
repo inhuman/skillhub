@@ -87,6 +87,10 @@ public class ReviewTask {
     @Column(name = "ownership_revision")
     private Integer ownershipRevision;
 
+    /** Published version the application was based on; null for a first publication or legacy rows. */
+    @Column(name = "base_version_id")
+    private Long baseVersionId;
+
     @Column(name = "submission_may_submit", nullable = false)
     private boolean submissionMaySubmit;
 
@@ -250,6 +254,11 @@ public class ReviewTask {
 
     /** Records the ownership revision this application was submitted against. */
     public void captureOwnershipRevision(int ownershipRevision) { this.ownershipRevision = ownershipRevision; }
+
+    public Long getBaseVersionId() { return baseVersionId; }
+
+    /** Records the published version this application was proposed on. */
+    public void captureBaseVersion(Long baseVersionId) { this.baseVersionId = baseVersionId; }
 
     public boolean isSubmissionMaySubmit() { return submissionMaySubmit; }
 

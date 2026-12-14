@@ -62,6 +62,7 @@ public class ReviewService {
     private final Clock clock;
     private ReviewAvatarParticipant avatarParticipant;
     private com.iflytek.skillhub.domain.skill.service.SkillVisibilityService visibilityService;
+    private DesignatedReviewPolicy designatedReviewPolicy;
 
     @Autowired
     public void setVisibilityService(com.iflytek.skillhub.domain.skill.service.SkillVisibilityService service) {
@@ -71,6 +72,32 @@ public class ReviewService {
 
     @Autowired
     public void setAvatarParticipant(ReviewAvatarParticipant participant) { this.avatarParticipant = participant; }
+
+    /** Designated-reviewer mode is optional so legacy slices and tests keep their stock behavior. */
+    @Autowired(required = false)
+    public void setDesignatedReviewPolicy(DesignatedReviewPolicy policy) {
+        this.designatedReviewPolicy = policy;
+    }
+
+    private boolean designatedReviewEnabled() {
+        return designatedReviewPolicy != null && designatedReviewPolicy.isEnabled();
+    }
+
+    /**
+     * Single review permission decision for a task. In designated-reviewer mode a template version
+     * may only be decided by a reviewer currently assigned to that template; role-based overrides do
+     * not apply. Other review subjects keep the stock namespace/platform rules.
+     */
+    public boolean canReview(ReviewTask task,
+                             String userId,
+                             com.iflytek.skillhub.domain.namespace.NamespaceType namespaceType,
+                             Map<Long, NamespaceRole> userNamespaceRoles,
+                             Set<String> platformRoles) {
+        if (designatedReviewEnabled() && task.getSubjectType() == ReviewSubjectType.SKILL_VERSION) {
+            return designatedReviewPolicy.isAssignedReviewer(task.getSkillId(), userId);
+        }
+        return permissionChecker.canReview(task, userId, namespaceType, userNamespaceRoles, platformRoles);
+    }
 
 
     public ReviewService(SkillOwnerAccessPolicy ownerAccess, ReviewTaskRepository reviewTaskRepository,
@@ -147,6 +174,7 @@ public class ReviewService {
         ReviewTask task = new ReviewTask(
                 skillVersionId, skill.getId(), skill.getNamespaceId(), skillVersion.getVersion(), userId);
         task.captureOwnershipRevision(skill.getOwnershipRevision());
+        task.captureBaseVersion(latestPublishedVersionId(skill.getId()));
         try {
             ReviewTask saved = reviewTaskRepository.save(task);
             eventPublisher.publishEvent(new ReviewSubmittedEvent(
@@ -202,6 +230,7 @@ public class ReviewService {
         ReviewTask task = new ReviewTask(
                 skillVersionId, skill.getId(), skill.getNamespaceId(), skillVersion.getVersion(), userId);
         task.captureOwnershipRevision(skill.getOwnershipRevision());
+        task.captureBaseVersion(latestPublishedVersionId(skill.getId()));
         try {
             ReviewTask saved = reviewTaskRepository.save(task);
             eventPublisher.publishEvent(new ReviewSubmittedEvent(
@@ -245,9 +274,11 @@ public class ReviewService {
             skillRepository.findLockedById(task.getSkillId()).ifPresent(entityManager::refresh);
         }
 
-        if (!permissionChecker.canReview(task, reviewerId, namespace.getType(),
-                userNamespaceRoles, platformRoles)) {
+        if (!canReview(task, reviewerId, namespace.getType(), userNamespaceRoles, platformRoles)) {
             throw new DomainForbiddenException("review.no_permission");
+        }
+        if (designatedReviewEnabled()) {
+            designatedReviewPolicy.assertBaseVersionCurrent(task);
         }
 
         return approveCheckedTask(task, reviewerId, comment);
@@ -332,6 +363,10 @@ public class ReviewService {
      * @return false when another transition already settled this task (duplicate or late callback)
      */
     public boolean approveAutomatically(ReviewTask task, Skill skill, SkillVersion skillVersion, String scanTaskId) {
+        if (designatedReviewEnabled()) {
+            // Designated-reviewer mode never publishes without one explicit human approval.
+            return false;
+        }
         if (task.getStatus() != ReviewTaskStatus.PENDING
                 || skillVersion.getStatus() != SkillVersionStatus.PENDING_REVIEW) {
             return false;
@@ -402,9 +437,12 @@ public class ReviewService {
             skillRepository.findLockedById(task.getSkillId()).ifPresent(entityManager::refresh);
         }
 
-        if (!permissionChecker.canReview(task, reviewerId, namespace.getType(),
-                userNamespaceRoles, platformRoles)) {
+        if (!canReview(task, reviewerId, namespace.getType(), userNamespaceRoles, platformRoles)) {
             throw new DomainForbiddenException("review.no_permission");
+        }
+        if (designatedReviewEnabled() && task.getSubjectType() == ReviewSubjectType.SKILL_VERSION
+                && (comment == null || comment.isBlank())) {
+            throw new DomainBadRequestException("review.reject.commentRequired");
         }
 
         if (task.getSubjectType() == ReviewSubjectType.SKILL_METADATA) {
@@ -528,7 +566,34 @@ public class ReviewService {
                                  com.iflytek.skillhub.domain.namespace.NamespaceType namespaceType,
                                  Map<Long, NamespaceRole> userNamespaceRoles,
                                  Set<String> platformRoles) {
+        if (designatedReviewEnabled() && task.getSubjectType() == ReviewSubjectType.SKILL_VERSION) {
+            if (userId != null && userId.equals(task.getSubmittedBy())) {
+                return true;
+            }
+            if (designatedReviewPolicy.isAssignedReviewer(task.getSkillId(), userId)
+                    || designatedReviewPolicy.isOversight(platformRoles)) {
+                return true;
+            }
+        }
         return permissionChecker.canViewReview(task, userId, namespaceType, userNamespaceRoles, platformRoles);
+    }
+
+    /** Latest published version of the Skill at submission time; null for a first publication. */
+    private Long latestPublishedVersionId(Long skillId) {
+        if (skillId == null) {
+            return null;
+        }
+        if (designatedReviewPolicy != null) {
+            return designatedReviewPolicy.latestPublishedVersionId(skillId);
+        }
+        java.util.Comparator<SkillVersion> newestPublished = java.util.Comparator
+                .comparing(SkillVersion::getPublishedAt, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                .thenComparing(SkillVersion::getCreatedAt, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                .thenComparing(SkillVersion::getId, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()));
+        return skillVersionRepository.findBySkillIdAndStatus(skillId, SkillVersionStatus.PUBLISHED).stream()
+                .max(newestPublished)
+                .map(SkillVersion::getId)
+                .orElse(null);
     }
 
     private void applyPublishedMetadata(Skill skill, SkillVersion skillVersion) {

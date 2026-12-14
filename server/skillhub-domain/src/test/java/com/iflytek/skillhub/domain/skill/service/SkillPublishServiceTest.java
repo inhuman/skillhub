@@ -11,10 +11,13 @@ import com.iflytek.skillhub.domain.namespace.NamespaceRepository;
 import com.iflytek.skillhub.domain.namespace.NamespaceRole;
 import com.iflytek.skillhub.domain.namespace.NamespaceStatus;
 import com.iflytek.skillhub.domain.security.SecurityScanService;
+import com.iflytek.skillhub.domain.review.DesignatedReviewPolicy;
 import com.iflytek.skillhub.domain.review.ReviewTask;
 import com.iflytek.skillhub.domain.review.ReviewTaskRepository;
+import com.iflytek.skillhub.domain.review.SkillReviewerAssignmentRepository;
 import com.iflytek.skillhub.domain.review.TeamAutoPublicationPolicy;
 import com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException;
+import com.iflytek.skillhub.domain.shared.exception.DomainConflictException;
 import com.iflytek.skillhub.domain.shared.exception.DomainForbiddenException;
 import com.iflytek.skillhub.domain.skill.*;
 import com.iflytek.skillhub.domain.skill.metadata.SkillMetadata;
@@ -2503,5 +2506,182 @@ class SkillPublishServiceTest {
                 "team", teamEntries("1.0.1"), "publisher", SkillVisibility.NAMESPACE_ONLY, Set.of(),
                 true, null, null, null, false, 999L));
         verify(skillVersionRepository, never()).save(any());
+    }
+
+    // --- designated-reviewer mode and edit proposals -----------------------------------------
+
+    private DesignatedReviewPolicy designatedPolicy() {
+        return new DesignatedReviewPolicy(mock(SkillReviewerAssignmentRepository.class),
+                skillVersionRepository, skillRepository, true);
+    }
+
+    @Test
+    void designatedModeDisablesSuperAdminAutoPublish() throws Exception {
+        service.setDesignatedReviewPolicy(designatedPolicy());
+        NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
+        Skill existing = new Skill(1L, "sample", "publisher", SkillVisibility.PUBLIC);
+        setId(existing, 7L);
+        existing.setLatestVersionId(70L);
+        stubTeamPublish(member, existing, "1.0.1");
+        when(skillVersionRepository.findBySkillIdAndVersion(7L, "1.0.1")).thenReturn(Optional.empty());
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of());
+
+        SkillPublishService.PublishResult result = service.publishFromEntries(
+                "team", teamEntries("1.0.1"), "publisher", SkillVisibility.PUBLIC, Set.of("SUPER_ADMIN"));
+
+        assertEquals(SkillVersionStatus.PENDING_REVIEW, result.version().getStatus());
+        ReviewTask task = savedReviewTask();
+        assertNull(task.getAutoPublicationGrantId());
+        assertEquals(70L, existing.getLatestVersionId());
+        verify(eventPublisher, never()).publishEvent(any(SkillPublishedEvent.class));
+        verify(eventPublisher).publishEvent(any(ReviewSubmittedEvent.class));
+    }
+
+    @Test
+    void designatedModeNeverCapturesTeamAutomaticPublicationGrant() throws Exception {
+        service.setDesignatedReviewPolicy(designatedPolicy());
+        NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
+        member.grantTeamAutoPublication();
+        stubTeamPublish(member, null, "1.0.0");
+        when(skillVersionRepository.findBySkillIdAndVersion(anyLong(), eq("1.0.0"))).thenReturn(Optional.empty());
+
+        service.publishFromEntries("team", teamEntries("1.0.0"), "publisher",
+                SkillVisibility.NAMESPACE_ONLY, Set.of());
+
+        ReviewTask task = savedReviewTask();
+        assertNull(task.getAutoPublicationGrantId());
+        assertFalse(task.hasActiveAutoPublicationEligibility());
+        verify(eventPublisher).publishEvent(any(ReviewSubmittedEvent.class));
+    }
+
+    @Test
+    void proposalCreatesNewPendingVersionPinnedToBaseWithoutMovingLatest() throws Exception {
+        Namespace namespace = new Namespace("global", "Global", "owner");
+        setId(namespace, 1L);
+        Skill target = new Skill(1L, "sample", "owner", SkillVisibility.PUBLIC);
+        setId(target, 7L);
+        target.setLatestVersionId(70L);
+        SkillVersion base = new SkillVersion(7L, "1.0.0", "owner");
+        setId(base, 70L);
+        base.setStatus(SkillVersionStatus.PUBLISHED);
+        base.setPublishedAt(Instant.parse("2026-05-01T10:00:00Z"));
+        List<PackageEntry> entries = teamEntries("1.1.0");
+
+        when(namespaceRepository.findBySlug("global")).thenReturn(Optional.of(namespace));
+        when(skillPackageValidator.validate(entries)).thenReturn(ValidationResult.pass());
+        when(skillMetadataParser.parse(anyString())).thenReturn(
+                new SkillMetadata("sample", "Example", "1.1.0", "Body", Map.of()));
+        when(prePublishValidator.validate(any())).thenReturn(ValidationResult.pass());
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "sample")).thenReturn(List.of(target));
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of(base));
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PENDING_REVIEW))
+                .thenReturn(List.of());
+        when(skillVersionRepository.findById(70L)).thenReturn(Optional.of(base));
+        when(skillVersionRepository.findBySkillIdAndVersion(7L, "1.1.0")).thenReturn(Optional.empty());
+        when(skillVersionRepository.save(any(SkillVersion.class))).thenAnswer(call -> {
+            SkillVersion saved = call.getArgument(0);
+            if (saved.getId() == null) {
+                setId(saved, 71L);
+            }
+            return saved;
+        });
+
+        SkillPublishService.PublishResult result = service.proposeEditFromEntries(
+                "global", "sample", entries, "proposer", Set.of(), true, "1.0.0", "Clarify steps", Set.of());
+
+        assertEquals(7L, result.skillId());
+        SkillVersion proposed = result.version();
+        assertEquals(71L, proposed.getId());
+        assertEquals("1.1.0", proposed.getVersion());
+        assertEquals(SkillVersionStatus.PENDING_REVIEW, proposed.getStatus());
+        assertEquals("Clarify steps", proposed.getChangelog());
+        assertEquals(70L, target.getLatestVersionId());
+        assertEquals(SkillVersionStatus.PUBLISHED, base.getStatus());
+        verify(skillVersionRepository, never()).save(base);
+        verify(skillRepository, never()).save(any());
+        ReviewTask task = savedReviewTask();
+        assertEquals(70L, task.getBaseVersionId());
+        verify(eventPublisher).publishEvent(any(ReviewSubmittedEvent.class));
+        verify(eventPublisher, never()).publishEvent(any(SkillPublishedEvent.class));
+    }
+
+    @Test
+    void proposalWithStaleBaseConflictsAndWritesNothing() throws Exception {
+        Namespace namespace = new Namespace("global", "Global", "owner");
+        setId(namespace, 1L);
+        Skill target = new Skill(1L, "sample", "owner", SkillVisibility.PUBLIC);
+        setId(target, 7L);
+        SkillVersion base = new SkillVersion(7L, "1.2.0", "owner");
+        setId(base, 72L);
+        base.setStatus(SkillVersionStatus.PUBLISHED);
+        List<PackageEntry> entries = teamEntries("1.1.0");
+
+        when(namespaceRepository.findBySlug("global")).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "sample")).thenReturn(List.of(target));
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of(base));
+        when(skillVersionRepository.findById(72L)).thenReturn(Optional.of(base));
+
+        DomainConflictException conflict = assertThrows(DomainConflictException.class,
+                () -> service.proposeEditFromEntries("global", "sample", entries, "proposer", Set.of(),
+                        true, "1.0.0", null, Set.of()));
+
+        assertEquals("error.skill.proposal.staleBase", conflict.messageCode());
+        verify(skillVersionRepository, never()).save(any());
+        verify(reviewTaskRepository, never()).save(any());
+        verify(skillRepository, never()).save(any());
+    }
+
+    @Test
+    void proposalRejectsExistingVersionNumberAndSlugMismatch() throws Exception {
+        Namespace namespace = new Namespace("global", "Global", "owner");
+        setId(namespace, 1L);
+        Skill target = new Skill(1L, "sample", "owner", SkillVisibility.PUBLIC);
+        setId(target, 7L);
+        SkillVersion base = new SkillVersion(7L, "1.0.0", "owner");
+        setId(base, 70L);
+        base.setStatus(SkillVersionStatus.PUBLISHED);
+        SkillVersion existing = new SkillVersion(7L, "1.1.0", "owner");
+        setId(existing, 71L);
+        existing.setStatus(SkillVersionStatus.PENDING_REVIEW);
+        List<PackageEntry> entries = teamEntries("1.1.0");
+
+        when(namespaceRepository.findBySlug("global")).thenReturn(Optional.of(namespace));
+        when(skillPackageValidator.validate(entries)).thenReturn(ValidationResult.pass());
+        when(skillMetadataParser.parse(anyString())).thenReturn(
+                new SkillMetadata("sample", "Example", "1.1.0", "Body", Map.of()));
+        when(prePublishValidator.validate(any())).thenReturn(ValidationResult.pass());
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "sample")).thenReturn(List.of(target));
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of(base));
+        when(skillVersionRepository.findById(70L)).thenReturn(Optional.of(base));
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PENDING_REVIEW))
+                .thenReturn(List.of(existing));
+        when(skillVersionRepository.findBySkillIdAndVersion(7L, "1.1.0")).thenReturn(Optional.of(existing));
+
+        DomainBadRequestException duplicate = assertThrows(DomainBadRequestException.class,
+                () -> service.proposeEditFromEntries("global", "sample", entries, "proposer", Set.of(),
+                        true, "1.0.0", null, Set.of()));
+        assertEquals("error.skill.version.exists", duplicate.messageCode());
+        verify(skillVersionRepository, never()).save(any());
+        verify(reviewTaskRepository, never()).save(any());
+
+        when(skillMetadataParser.parse(anyString())).thenReturn(
+                new SkillMetadata("another-name", "Example", "1.2.0", "Body", Map.of()));
+        DomainBadRequestException mismatch = assertThrows(DomainBadRequestException.class,
+                () -> service.proposeEditFromEntries("global", "sample", entries, "proposer", Set.of(),
+                        true, "1.0.0", null, Set.of()));
+        assertEquals("error.skill.proposal.slugMismatch", mismatch.messageCode());
+    }
+
+    @Test
+    void proposalRequiresExplicitBaseVersion() {
+        DomainBadRequestException missing = assertThrows(DomainBadRequestException.class,
+                () -> service.proposeEditFromEntries("global", "sample", List.of(), "proposer", Set.of(),
+                        true, "  ", null, Set.of()));
+        assertEquals("error.skill.proposal.baseRequired", missing.messageCode());
+        verifyNoInteractions(reviewTaskRepository, skillVersionRepository);
     }
 }

@@ -95,10 +95,21 @@ public class SkillPublishService {
     private ReviewAvatarParticipant avatarParticipant;
     private SkillVisibilityService visibilityService;
     private TeamAutoPublicationPolicy teamAutoPublicationPolicy;
+    private com.iflytek.skillhub.domain.review.DesignatedReviewPolicy designatedReviewPolicy;
 
     @Autowired(required = false)
     public void setTeamAutoPublicationPolicy(TeamAutoPublicationPolicy policy) {
         this.teamAutoPublicationPolicy = policy;
+    }
+
+    /** Designated-reviewer mode disables automatic publication and the role-based publish bypass. */
+    @Autowired(required = false)
+    public void setDesignatedReviewPolicy(com.iflytek.skillhub.domain.review.DesignatedReviewPolicy policy) {
+        this.designatedReviewPolicy = policy;
+    }
+
+    private boolean designatedReviewEnabled() {
+        return designatedReviewPolicy != null && designatedReviewPolicy.isEnabled();
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -133,6 +144,8 @@ public class SkillPublishService {
             String contentType,
             String sha256
     ) {}
+
+    private record ProposalTarget(Long skillId, String expectedSlug, String baseVersion, Long baseVersionId) {}
 
     private final NamespaceRepository namespaceRepository;
     private final NamespaceAccessService namespaceAccessService;
@@ -382,7 +395,75 @@ public class SkillPublishService {
             Long requestedSkillId) {
         return publishFromEntriesInternal(namespaceSlug, entries, publisherId, visibility, platformRoles,
                 confirmWarnings, false, false, null, null, displayName, shortDescription, overview,
-                resetPresentation, null, false, requestedSkillId);
+                resetPresentation, null, false, requestedSkillId, null);
+    }
+
+    /**
+     * Proposes an edit to an existing template as a new version based on one published version.
+     *
+     * <p>Any authenticated user may propose; ownership and namespace roles are not required. The
+     * proposal creates a new pending version under the existing Skill and never changes the
+     * published versions, the latest pointer or the Skill metadata. A stale base (the latest
+     * published version moved) is rejected here and again at approval time. The approval path is
+     * the designated-reviewer decision: one explicit approval publishes this new version and moves
+     * latest while leaving the previous published version untouched.</p>
+     */
+    @Transactional
+    public PublishResult proposeEditFromEntries(
+            String namespaceSlug,
+            String slug,
+            List<PackageEntry> entries,
+            String publisherId,
+            Set<String> platformRoles,
+            boolean confirmWarnings,
+            String baseVersion,
+            String changelog,
+            Set<String> tokenCapabilities) {
+        if (baseVersion == null || baseVersion.isBlank()) {
+            throw new DomainBadRequestException("error.skill.proposal.baseRequired", slug);
+        }
+        Namespace namespace = namespaceRepository.findBySlug(namespaceSlug)
+                .orElseThrow(() -> new DomainBadRequestException("error.namespace.slug.notFound", namespaceSlug));
+        List<Skill> candidates = skillRepository.findByNamespaceIdAndSlug(namespace.getId(), slug);
+        if (candidates.isEmpty()) {
+            throw new com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException("error.skill.notFound", slug);
+        }
+        List<Skill> reviewable = candidates.stream()
+                .filter(candidate -> latestPublishedVersionId(candidate.getId()) != null)
+                .toList();
+        if (reviewable.isEmpty()) {
+            throw new com.iflytek.skillhub.domain.shared.exception.DomainConflictException(
+                    "error.skill.proposal.baseRequired", slug);
+        }
+        if (reviewable.size() > 1) {
+            throw new com.iflytek.skillhub.domain.shared.exception.DomainConflictException(
+                    "error.skill.selectionRequired",
+                    slug,
+                    reviewable.stream().map(candidate -> String.valueOf(candidate.getId()))
+                            .collect(java.util.stream.Collectors.joining(", ")));
+        }
+        Skill target = reviewable.getFirst();
+        if (target.getVisibility() == SkillVisibility.PRIVATE) {
+            throw new DomainBadRequestException("error.skill.proposal.private", slug);
+        }
+        Long latestPublishedId = latestPublishedVersionId(target.getId());
+        SkillVersion base = skillVersionRepository.findById(latestPublishedId)
+                .orElseThrow(() -> new DomainBadRequestException("error.skill.version.notFound", baseVersion));
+        if (!base.getVersion().equals(baseVersion.strip())) {
+            throw new com.iflytek.skillhub.domain.shared.exception.DomainConflictException(
+                    "error.skill.proposal.staleBase", baseVersion.strip(), base.getVersion());
+        }
+        PublishResult result = publishFromEntriesInternal(
+                namespaceSlug, entries, publisherId, target.getVisibility(),
+                platformRoles == null ? Set.of() : platformRoles,
+                confirmWarnings, false, true, null, null, null, null, null, false,
+                tokenCapabilities, false, null,
+                new ProposalTarget(target.getId(), target.getSlug(), base.getVersion(), base.getId()));
+        if (changelog != null && !changelog.isBlank()) {
+            result.version().setChangelog(changelog.strip());
+            skillVersionRepository.save(result.version());
+        }
+        return result;
     }
 
     /** Publishes a request carrying an explicit Token capability ceiling. */
@@ -632,6 +713,19 @@ public class SkillPublishService {
             BundlePublicationTarget bundleTarget, GithubSyncPublicationTarget syncTarget, String displayName,
             String shortDescription, String overview, boolean resetPresentation,
             Set<String> tokenCapabilities, boolean rerelease, Long requestedSkillId) {
+        return publishFromEntriesInternal(namespaceSlug, entries, publisherId, visibility, platformRoles,
+                confirmWarnings, forceAutoPublish, bypassMembershipCheck, bundleTarget, syncTarget, displayName,
+                shortDescription, overview, resetPresentation, tokenCapabilities, rerelease, requestedSkillId, null);
+    }
+
+    private PublishResult publishFromEntriesInternal(
+            String namespaceSlug, List<PackageEntry> entries, String publisherId,
+            SkillVisibility visibility, Set<String> platformRoles, boolean confirmWarnings,
+            boolean forceAutoPublish, boolean bypassMembershipCheck,
+            BundlePublicationTarget bundleTarget, GithubSyncPublicationTarget syncTarget, String displayName,
+            String shortDescription, String overview, boolean resetPresentation,
+            Set<String> tokenCapabilities, boolean rerelease, Long requestedSkillId,
+            ProposalTarget proposalTarget) {
 
         // 1. Find namespace by slug
         Namespace namespace = namespaceRepository.findBySlug(namespaceSlug)
@@ -649,8 +743,9 @@ public class SkillPublishService {
 
         boolean isSuperAdmin = platformRoles.contains("SUPER_ADMIN");
 
-        // 2. Check publisher is member unless SUPER_ADMIN short-circuits permission checks
-        if (!isSuperAdmin && !bypassMembershipCheck) {
+        // 2. Check publisher is member unless SUPER_ADMIN short-circuits permission checks.
+        // An edit proposal targets an existing template explicitly and is open to every authenticated user.
+        if (proposalTarget == null && !isSuperAdmin && !bypassMembershipCheck) {
             if (!namespaceAccessService.isMember(namespace.getId(), publisherId)) {
                 throw new DomainBadRequestException(
                         "error.skill.publish.publisher.notMember", namespaceSlug);
@@ -691,6 +786,9 @@ public class SkillPublishService {
                     metadata.shortDescriptionOverride(), metadata.overviewOverride(), null);
         }
         String skillSlug = SlugValidator.slugify(metadata.name());
+        if (proposalTarget != null && !proposalTarget.expectedSlug().equals(skillSlug)) {
+            throw new DomainBadRequestException("error.skill.proposal.slugMismatch", skillSlug);
+        }
         if (bundleTarget != null
                 && (!bundleTarget.expectedSkillSlug().equals(skillSlug)
                 || !bundleTarget.expectedVersion().equals(metadata.version()))) {
@@ -723,6 +821,17 @@ public class SkillPublishService {
 
         // 6. Find or create Skill record (with owner isolation)
         List<Skill> existingSkills = skillRepository.findByNamespaceIdAndSlug(namespace.getId(), skillSlug);
+        Skill proposalSkill = null;
+        if (proposalTarget != null) {
+            proposalSkill = existingSkills.stream()
+                    .filter(existing -> Objects.equals(existing.getId(), proposalTarget.skillId()))
+                    .findFirst()
+                    .orElseThrow(() -> new com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException(
+                            "error.skill.notFound", skillSlug));
+            if (proposalSkill.isGithubSyncManaged()) {
+                throw new DomainBadRequestException("error.skill.publish.githubSync.slugConflict", skillSlug);
+            }
+        }
         Long selectedSkillId = null;
         if (requestedSkillId != null) {
             Skill requested = existingSkills.stream()
@@ -748,6 +857,10 @@ public class SkillPublishService {
         // Check if any other owner's skill has published versions
         // Only PUBLISHED status blocks same-name publishing (UPLOADED/PENDING_REVIEW allowed)
         for (Skill existing : existingSkills) {
+            if (proposalTarget != null) {
+                // A proposal targets one exact published template; same-slug siblings never redirect it.
+                continue;
+            }
             if (syncTarget == null && existing.isGithubSyncManaged()) {
                 throw new DomainBadRequestException(
                         "error.skill.publish.githubSync.slugConflict", skillSlug);
@@ -800,7 +913,9 @@ public class SkillPublishService {
 
         Skill skill;
         boolean newSkill = false;
-        if (syncTarget != null && syncTarget.expectedSkillId() != null) {
+        if (proposalTarget != null) {
+            skill = proposalSkill;
+        } else if (syncTarget != null && syncTarget.expectedSkillId() != null) {
             skill = existingSkills.stream()
                     .filter(existing -> Objects.equals(existing.getId(), syncTarget.expectedSkillId()))
                     .findFirst().orElseThrow();
@@ -910,7 +1025,7 @@ public class SkillPublishService {
                     skillVersionRepository.save(previous);
                 }
             }
-        } else if (bundleTarget == null) {
+        } else if (bundleTarget == null && proposalTarget == null) {
             for (SkillVersion pending : pendingVersions) {
                 reviewTaskRepository.findBySkillVersionIdAndStatus(pending.getId(), ReviewTaskStatus.PENDING)
                         .ifPresent(this::withdrawTask);
@@ -922,6 +1037,10 @@ public class SkillPublishService {
         // 7. Check version doesn't already exist
         java.util.Optional<SkillVersion> existingVersion = skillVersionRepository.findBySkillIdAndVersion(skill.getId(), metadata.version());
         if (existingVersion.isPresent()) {
+            if (proposalTarget != null) {
+                // A proposal always creates a new version; it never replaces a published or pending row.
+                throw new DomainBadRequestException("error.skill.version.exists", metadata.version());
+            }
             if (syncTarget != null) {
                 throw new DomainBadRequestException("error.skill.publish.githubSync.versionExists", skillSlug);
             }
@@ -941,7 +1060,10 @@ public class SkillPublishService {
         if (syncTarget != null) {
             version.setGithubSyncIngestionId(syncTarget.ingestionId());
         }
-        boolean autoPublish = tokenCapabilities == null && (forceAutoPublish || isSuperAdmin);
+        // Designated-reviewer mode removes the platform role bypass: publication always needs one
+        // explicit assigned reviewer approval, never an implicit auto-publish.
+        boolean autoPublish = tokenCapabilities == null
+                && (forceAutoPublish || (isSuperAdmin && !designatedReviewEnabled()));
         if (autoPublish) {
             version.setStatus(SkillVersionStatus.PUBLISHED);
             version.setPublishedAt(currentTime());
@@ -1095,12 +1217,16 @@ public class SkillPublishService {
                             namespace.getId(), version.getVersion(), publisherId,
                             syncTarget.ingestionId());
             reviewTask.captureOwnershipRevision(skill.getOwnershipRevision());
+            reviewTask.captureBaseVersion(proposalTarget != null
+                    ? proposalTarget.baseVersionId()
+                    : latestPublishedVersionId(skill.getId()));
             // Only ordinary single-Skill submissions may capture team-only automatic eligibility.
             // Privileged direct publish, GitHub sync and Bundle orchestration keep their own rules.
+            // Designated-reviewer mode never captures automatic eligibility.
             boolean maySubmit = tokenCapabilities == null
                     || tokenCapabilities.contains(SkillTokenCapabilityPolicy.SUBMIT);
             Optional<UUID> autoPublicationGrant = syncTarget == null && bundleTarget == null
-                    && teamAutoPublicationPolicy != null
+                    && teamAutoPublicationPolicy != null && !designatedReviewEnabled()
                     ? teamAutoPublicationPolicy.grantForSubmission(
                             namespace, skill, newSkill, visibility, publisherId, maySubmit)
                     : Optional.empty();
@@ -1123,22 +1249,25 @@ public class SkillPublishService {
             securityScanService.triggerScan(version.getId(), entries, publisherId);
         }
 
-        // 12. Update skill metadata and move the published pointer for auto-publish flows
-        // A pending update must not replace the currently published title or summary.
-        if (autoPublish || visibility == SkillVisibility.PRIVATE || skill.getLatestVersionId() == null) {
-            skill.setDisplayName(metadata.displayName());
-            skill.setSummary(metadata.shortDescription());
+        // 12. Update skill metadata and move the published pointer for auto-publish flows.
+        // A pending update must not replace the currently published title or summary, and an edit
+        // proposal never changes the published release, the latest pointer or the template metadata.
+        if (proposalTarget == null) {
+            if (autoPublish || visibility == SkillVisibility.PRIVATE || skill.getLatestVersionId() == null) {
+                skill.setDisplayName(metadata.displayName());
+                skill.setSummary(metadata.shortDescription());
+            }
+            if (syncTarget != null) {
+                skill.assignGithubSyncOwnership(publisherId);
+            }
+            if (autoPublish || visibility == SkillVisibility.PRIVATE) {
+                // Update latestVersionId for autoPublish or PRIVATE skill (UPLOADED status)
+                skill.setLatestVersionId(version.getId());
+                skill.setVisibility(visibility);
+            }
+            skill.setUpdatedBy(publisherId);
+            skillRepository.save(skill);
         }
-        if (syncTarget != null) {
-            skill.assignGithubSyncOwnership(publisherId);
-        }
-        if (autoPublish || visibility == SkillVisibility.PRIVATE) {
-            // Update latestVersionId for autoPublish or PRIVATE skill (UPLOADED status)
-            skill.setLatestVersionId(version.getId());
-            skill.setVisibility(visibility);
-        }
-        skill.setUpdatedBy(publisherId);
-        skillRepository.save(skill);
 
         if (autoPublish) {
             eventPublisher.publishEvent(new SkillPublishedEvent(skill.getId(), version.getId(), publisherId,
@@ -1233,6 +1362,27 @@ public class SkillPublishService {
 
     private boolean requiresSecurityScanner(SkillVisibility visibility) {
         return visibility == SkillVisibility.PUBLIC || visibility == SkillVisibility.NAMESPACE_ONLY;
+    }
+
+    /** Latest published version of a Skill, or null when nothing is published yet. */
+    private Long latestPublishedVersionId(Long skillId) {
+        if (skillId == null) {
+            return null;
+        }
+        if (designatedReviewPolicy != null) {
+            return designatedReviewPolicy.latestPublishedVersionId(skillId);
+        }
+        java.util.Comparator<SkillVersion> newestPublished = java.util.Comparator
+                .comparing(SkillVersion::getPublishedAt,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                .thenComparing(SkillVersion::getCreatedAt,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                .thenComparing(SkillVersion::getId,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()));
+        return skillVersionRepository.findBySkillIdAndStatus(skillId, SkillVersionStatus.PUBLISHED).stream()
+                .max(newestPublished)
+                .map(SkillVersion::getId)
+                .orElse(null);
     }
 
     private String resolveNamespaceSlug(Long namespaceId) {

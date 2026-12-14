@@ -6,6 +6,7 @@ import com.iflytek.skillhub.domain.audit.AuditLogService;
 import com.iflytek.skillhub.domain.namespace.Namespace;
 import com.iflytek.skillhub.domain.namespace.NamespaceRepository;
 import com.iflytek.skillhub.domain.namespace.NamespaceRole;
+import com.iflytek.skillhub.domain.review.DesignatedReviewPolicy;
 import com.iflytek.skillhub.domain.review.ReviewService;
 import com.iflytek.skillhub.domain.review.ReviewTask;
 import com.iflytek.skillhub.domain.review.ReviewOriginType;
@@ -51,6 +52,17 @@ public class ReviewPortalAppService {
     private final AuditLogService auditLogService;
     private final RequestIdAccessor requestIdAccessor;
     private final SkillSuiteLifecycleService suiteLifecycleService;
+    private DesignatedReviewPolicy designatedReviewPolicy;
+
+    /** Optional so legacy slices and unit tests keep stock behavior when the policy is not wired. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDesignatedReviewPolicy(DesignatedReviewPolicy policy) {
+        this.designatedReviewPolicy = policy;
+    }
+
+    private boolean designatedReviewEnabled() {
+        return designatedReviewPolicy != null && designatedReviewPolicy.isEnabled();
+    }
 
     public ReviewPortalAppService(ReviewService reviewService,
                                   ReviewTaskRepository reviewTaskRepository,
@@ -179,11 +191,17 @@ public class ReviewPortalAppService {
         List<Long> managed = roles.entrySet().stream()
                 .filter(entry -> entry.getValue() == NamespaceRole.OWNER || entry.getValue() == NamespaceRole.ADMIN)
                 .map(Map.Entry::getKey).toList();
-        if (!platformReviewer && managed.isEmpty()) throw new DomainForbiddenException("review.no_permission");
+        boolean assignedOnly = designatedReviewEnabled() && !platformReviewer && managed.isEmpty()
+                && designatedReviewPolicy.hasActiveAssignments(userId);
+        if (!platformReviewer && managed.isEmpty() && !assignedOnly) {
+            throw new DomainForbiddenException("review.no_permission");
+        }
         List<Namespace> namespaces = platformReviewer ? namespaceRepository.findAll()
+                : assignedOnly ? namespaceRepository.findByIdIn(designatedReviewPolicy.assignedNamespaceIds(userId))
                 : namespaceRepository.findByIdIn(managed);
         return namespaces.stream()
-                .filter(namespace -> platformReviewer || namespace.getType() == com.iflytek.skillhub.domain.namespace.NamespaceType.TEAM)
+                .filter(namespace -> platformReviewer || assignedOnly
+                        || namespace.getType() == com.iflytek.skillhub.domain.namespace.NamespaceType.TEAM)
                 .sorted(java.util.Comparator.comparing(Namespace::getSlug))
                 .map(namespace -> new com.iflytek.skillhub.dto.ReviewScopeResponse(
                         namespace.getId(), namespace.getSlug(), namespace.getDisplayName())).toList();
@@ -205,11 +223,15 @@ public class ReviewPortalAppService {
         Set<Long> managed = roles.entrySet().stream()
                 .filter(entry -> entry.getValue() == NamespaceRole.OWNER || entry.getValue() == NamespaceRole.ADMIN)
                 .map(Map.Entry::getKey).collect(java.util.stream.Collectors.toSet());
-        if (!platformReviewer && managed.isEmpty()) throw new DomainForbiddenException("review.no_permission");
+        boolean assignedReviewer = designatedReviewEnabled() && !platformReviewer
+                && designatedReviewPolicy.hasActiveAssignments(userId);
+        if (!platformReviewer && managed.isEmpty() && !assignedReviewer) {
+            throw new DomainForbiddenException("review.no_permission");
+        }
         if (namespaceId != null) {
             Namespace namespace = namespaceRepository.findById(namespaceId)
                     .orElseThrow(() -> new DomainNotFoundException("namespace.not_found", namespaceId));
-            if (!reviewService.canReviewNamespace(new ReviewTask(0L, namespaceId, userId), userId,
+            if (!assignedReviewer && !reviewService.canReviewNamespace(new ReviewTask(0L, namespaceId, userId), userId,
                     namespace.getType(), roles, platform)) throw new DomainForbiddenException("review.no_permission");
         }
         Sort.Direction direction;
@@ -218,11 +240,16 @@ public class ReviewPortalAppService {
             throw new DomainBadRequestException("error.review.queue.invalidFilter");
         }
         Pageable pageable = PageRequest.of(page, size, Sort.by(direction, "submittedAt").and(Sort.by(direction, "id")));
+        boolean filterByReviewer = assignedReviewer && !platformReviewer;
+        String reviewerFilter = filterByReviewer ? userId : null;
+        boolean effectivePlatformReviewer = platformReviewer && !filterByReviewer;
+        Set<Long> effectiveManaged = filterByReviewer ? Set.of() : managed;
         Page<ReviewQueueQueryRepository.Entry> result = reviewQueueQueryRepository.list(
                 new ReviewQueueQueryRepository.Filter(normalizedStatus,
                         namespaceId, query == null ? "" : query, normalizedKind, normalizedOrigin,
-                        normalizeFilter(scanVerdict, Set.of("SAFE", "SUSPICIOUS", "DANGEROUS", "BLOCKED"))),
-                platformReviewer, managed, pageable);
+                        normalizeFilter(scanVerdict, Set.of("SAFE", "SUSPICIOUS", "DANGEROUS", "BLOCKED")),
+                        reviewerFilter),
+                effectivePlatformReviewer, effectiveManaged, pageable);
         List<ReviewTaskResponse> responses = governanceQueryRepository.getReviewTaskResponses(
                 result.getContent().stream().map(ReviewQueueQueryRepository.Entry::task).toList());
         List<ReviewTaskResponse> entries = java.util.stream.IntStream.range(0, responses.size())
@@ -310,7 +337,9 @@ public class ReviewPortalAppService {
         Namespace namespace = namespaceRepository.findById(namespaceId)
                 .orElseThrow(() -> new DomainNotFoundException("namespace.not_found", namespaceId));
         ReviewTask probe = new ReviewTask(0L, namespaceId, userId);
-        if (!reviewService.canReviewNamespace(
+        boolean assignedReviewer = designatedReviewEnabled()
+                && designatedReviewPolicy.hasActiveAssignments(userId);
+        if (!assignedReviewer && !reviewService.canReviewNamespace(
                 probe,
                 userId,
                 namespace.getType(),
@@ -321,10 +350,15 @@ public class ReviewPortalAppService {
 
         Page<ReviewTask> tasks = reviewTaskRepository.findByNamespaceIdAndStatus(
                 namespaceId, ReviewTaskStatus.PENDING, PageRequest.of(page, size));
+        List<ReviewTask> visible = assignedReviewer && !hasPlatformReviewRole(platformRoles(userId))
+                ? tasks.getContent().stream()
+                        .filter(task -> designatedReviewPolicy.isAssignedReviewer(task.getSkillId(), userId))
+                        .toList()
+                : tasks.getContent();
         return PageResponse.from(new PageImpl<>(
-                governanceQueryRepository.getReviewTaskResponses(tasks.getContent()),
+                governanceQueryRepository.getReviewTaskResponses(visible),
                 tasks.getPageable(),
-                tasks.getTotalElements()
+                assignedReviewer && !hasPlatformReviewRole(platformRoles(userId)) ? visible.size() : tasks.getTotalElements()
         ));
     }
 
@@ -441,8 +475,12 @@ public class ReviewPortalAppService {
                 platformRoles(userId))) {
             throw new DomainForbiddenException("review.no_permission");
         }
-        return governanceQueryRepository.getReviewTaskResponse(task).withReviewPermission(
-                reviewPermissionChecker.canReview(task, userId, namespace.getType(), normalizeRoles(userNsRoles), platformRoles(userId)));
+        boolean canReview = designatedReviewPolicy != null
+                ? reviewService.canReview(task, userId, namespace.getType(),
+                        normalizeRoles(userNsRoles), platformRoles(userId))
+                : reviewPermissionChecker.canReview(task, userId, namespace.getType(),
+                        normalizeRoles(userNsRoles), platformRoles(userId));
+        return governanceQueryRepository.getReviewTaskResponse(task).withReviewPermission(canReview);
     }
 
     private boolean canViewReview(ReviewTask task, String userId, Map<Long, NamespaceRole> namespaceRoles) {
