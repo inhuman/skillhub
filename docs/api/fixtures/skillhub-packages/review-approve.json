@@ -1,0 +1,59 @@
+{
+  "contractVersion": 1,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/reviews/501/approve",
+    "headers": {
+      "Cookie": "SESSION=<assigned reviewer browser session>",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "comment": "Looks good; example script is correct."
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "code": 0,
+      "msg": "OK",
+      "data": {
+        "id": 501,
+        "skillVersionId": 1002,
+        "namespace": "global",
+        "skillSlug": "example-template",
+        "version": "1.1.0",
+        "status": "APPROVED",
+        "submittedBy": "bob",
+        "submittedByName": "Bob",
+        "reviewedBy": "alice",
+        "reviewedByName": "Alice",
+        "reviewComment": "Looks good; example script is correct.",
+        "submittedAt": "2026-01-03T08:30:00Z",
+        "reviewedAt": "2026-01-03T10:00:00Z",
+        "subjectType": "SKILL_VERSION",
+        "subjectId": 101,
+        "subjectVersionId": 1002,
+        "subjectSlug": "example-template",
+        "avatarCandidateId": null,
+        "avatarRemoval": false,
+        "previousVisibility": null,
+        "requestedVisibility": null,
+        "originType": "USER",
+        "displayName": "Example Template",
+        "summary": "A synthetic example template for contract fixtures",
+        "reviewKind": null,
+        "canReview": false,
+        "decisionMethod": "HUMAN",
+        "decisionScanTaskId": null,
+        "autoPublicationGrantId": null,
+        "scanVerdict": null
+      },
+      "timestamp": "2026-01-03T10:00:00Z",
+      "requestId": "req-example-approve-001"
+    }
+  },
+  "notes": "Positive fixture. Approval publishes 1.1.0 as a NEW version and moves latest; 1.0.0 remains immutable and downloadable by version number. Only a current assigned reviewer (evaluated at decision time) may decide; an unassigned admin gets 403, a double decision fails, and a stale base at approval is 409. comment is optional on approve."
+}

@@ -1,0 +1,43 @@
+{
+  "contractVersion": 1,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/skills/global/example-template/proposals",
+    "headers": {
+      "Authorization": "Bearer <token with skill:submit>",
+      "Content-Type": "multipart/form-data; boundary=----example-boundary"
+    },
+    "multipart": {
+      "fields": {
+        "file": {
+          "type": "binary (application/zip)",
+          "required": true,
+          "description": "ZIP package of the proposed new template version; root SKILL.md required."
+        },
+        "baseVersion": {
+          "type": "string",
+          "required": true,
+          "example": "1.0.0",
+          "description": "Published version the edit is based on. A stale base fails with 409."
+        },
+        "confirmWarnings": {
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "description": "Must be true when extraction produced warnings."
+        },
+        "changelog": {
+          "type": "string",
+          "required": false,
+          "maxLength": 4000,
+          "example": "Clarify the example script"
+        }
+      },
+      "exampleBody": "------example-boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"example-template-1.1.0.zip\"\r\nContent-Type: application/zip\r\n\r\n<binary ZIP bytes>\r\n------example-boundary\r\nContent-Disposition: form-data; name=\"baseVersion\"\r\n\r\n1.0.0\r\n------example-boundary\r\nContent-Disposition: form-data; name=\"confirmWarnings\"\r\n\r\ntrue\r\n------example-boundary\r\nContent-Disposition: form-data; name=\"changelog\"\r\n\r\nClarify the example script\r\n------example-boundary--\r\n"
+    }
+  },
+  "expectedResponse": {
+    "fixture": "proposal-response.json"
+  },
+  "notes": "Positive request fixture. Requires an authenticated identity with skill:submit. Anonymous (401) and read-only tokens (403 error.apiToken.scope.missing, errorArgs [skill:submit]) are rejected. A stale baseVersion produces 409."
+}

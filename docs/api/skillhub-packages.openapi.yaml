@@ -1,0 +1,1409 @@
+openapi: 3.0.3
+info:
+  title: SkillHub Package and Template API
+  version: 1.0.0
+  description: >-
+    Contract version 1 for SkillHub template packages and authorization
+    behaviour. Public reads are anonymous and expose PUBLISHED versions only.
+    Submitting templates/versions and edit proposals requires an authenticated
+    identity with `skill:submit`. Review actions and reviewer assignment are
+    browser-session surfaces and are never reachable with client API tokens.
+    Published versions are immutable; a new version is a new package. See
+    ./skillhub-packages.md for the normative narrative contract.
+servers:
+  - url: /
+tags:
+  - name: Public Reads
+  - name: Compat (ClawHub)
+  - name: Submit
+  - name: Proposals
+  - name: Reviews
+  - name: Reviewer Assignment
+paths:
+  /api/web/skills:
+    get:
+      tags: [Public Reads]
+      summary: Search published templates
+      operationId: portalSearchSkills
+      description: >-
+        Anonymous access is allowed and returns only PUBLISHED templates; a
+        draft/pending-only template is not discoverable. With a bearer token,
+        valid scopes apply; an invalid bearer returns 401 without session
+        fallback.
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - {name: q, in: query, required: false, schema: {type: string}, example: example}
+        - {name: namespace, in: query, required: false, schema: {type: string}, example: global}
+        - name: source
+          in: query
+          required: false
+          schema: {type: string, enum: [all, platform, github], default: all}
+        - {name: label, in: query, required: false, schema: {type: array, items: {type: string}}, example: [featured]}
+        - {name: include, in: query, required: false, schema: {type: array, items: {type: string, enum: [labels]}}}
+        - {name: sort, in: query, required: false, schema: {type: string, default: newest}}
+        - {name: page, in: query, required: false, schema: {type: integer, default: 0, minimum: 0}}
+        - {name: size, in: query, required: false, schema: {type: integer, default: 20, minimum: 1}}
+      responses:
+        '200':
+          description: Published template summaries
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SkillSummaryPageEnvelope'}
+              example:
+                code: 0
+                msg: OK
+                data:
+                  items: []
+                  total: 0
+                  page: 0
+                  size: 20
+                timestamp: '2026-01-02T10:00:05Z'
+                requestId: req-example-search-001
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/skills:
+    get:
+      tags: [Compat (ClawHub)]
+      summary: List skills (ClawHub compat)
+      operationId: compatListSkills
+      description: Anonymous read; published versions only.
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - {name: page, in: query, required: false, schema: {type: integer, default: 0, minimum: 0}}
+        - {name: limit, in: query, required: false, schema: {type: integer, default: 25, minimum: 1}}
+        - {name: sort, in: query, required: false, schema: {type: string, default: newest}}
+        - {name: include, in: query, required: false, schema: {type: array, items: {type: string, enum: [labels]}}}
+      responses:
+        '200':
+          description: Compat skill list
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClawHubSkillListResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+  /api/v1/search:
+    get:
+      tags: [Compat (ClawHub)]
+      summary: Search skills (ClawHub compat)
+      operationId: compatSearch
+      description: Anonymous read; published versions only.
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - {name: q, in: query, required: true, schema: {type: string}, example: example}
+        - {name: page, in: query, required: false, schema: {type: integer, default: 0, minimum: 0}}
+        - {name: limit, in: query, required: false, schema: {type: integer, default: 20, minimum: 1}}
+      responses:
+        '200':
+          description: Compat search results
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClawHubSearchResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/skills/{namespace}/{slug}:
+    get:
+      tags: [Public Reads]
+      summary: Published template detail
+      operationId: getSkillDetail
+      description: >-
+        Anonymous callers receive only the published headline; owner preview
+        fields are null. A template with no published version is 404 for
+        anonymous callers.
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Slug'
+        - {name: skillId, in: query, required: false, schema: {type: integer, format: int64}, description: Exact skill record when the slug is ambiguous}
+      responses:
+        '200': {$ref: '#/components/responses/SkillDetailOK'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/skills/{namespace}/{slug}/versions:
+    get:
+      tags: [Public Reads]
+      summary: List versions visible to the caller
+      operationId: listSkillVersions
+      description: Anonymous callers receive PUBLISHED versions only.
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Slug'
+        - {name: page, in: query, required: false, schema: {type: integer, default: 0, minimum: 0}}
+        - {name: size, in: query, required: false, schema: {type: integer, default: 20, minimum: 1}}
+        - {name: downloadableOnly, in: query, required: false, schema: {type: boolean, default: false}}
+        - {name: skillId, in: query, required: false, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: Visible versions
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SkillVersionPageEnvelope'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/skills/{namespace}/{slug}/versions/{version}:
+    get:
+      tags: [Public Reads]
+      summary: Version metadata
+      operationId: getSkillVersionDetail
+      description: A non-published version is refused for anonymous callers (400 error.skill.version.notPublished).
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Slug'
+        - $ref: '#/components/parameters/Version'
+        - {name: skillId, in: query, required: false, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: Version metadata
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SkillVersionDetailEnvelope'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/skills/{namespace}/{slug}/download:
+    get:
+      tags: [Public Reads]
+      summary: Download the latest published version
+      operationId: downloadLatestVersion
+      description: >-
+        Anonymous callers receive a PUBLISHED, installable version. If the raw
+        latest pointer references a non-published version, anonymous callers
+        get 403 with no content and no download-count increment.
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Slug'
+        - {name: skillId, in: query, required: false, schema: {type: integer, format: int64}}
+      responses:
+        '200': {$ref: '#/components/responses/Download'}
+        '302': {$ref: '#/components/responses/DownloadRedirect'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/skills/{namespace}/{slug}/versions/{version}/download:
+    get:
+      tags: [Public Reads]
+      summary: Download an explicit published version
+      operationId: downloadExplicitVersion
+      description: >-
+        PUBLISHED and installable versions are downloadable anonymously for
+        PUBLIC skills. A non-published version is refused with 403 for
+        anonymous/non-owner callers and no content is returned.
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Slug'
+        - $ref: '#/components/parameters/Version'
+        - {name: skillId, in: query, required: false, schema: {type: integer, format: int64}}
+      responses:
+        '200': {$ref: '#/components/responses/Download'}
+        '302': {$ref: '#/components/responses/DownloadRedirect'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/skills/{namespace}/{slug}/resolve:
+    get:
+      tags: [Public Reads]
+      summary: Resolve a version selector
+      operationId: resolveSkillVersion
+      description: >-
+        Resolves an exact version, tag, or implicit latest into a concrete
+        published download target. Non-published explicit versions are refused.
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Slug'
+        - {name: version, in: query, required: false, schema: {type: string}, example: 1.0.0}
+        - {name: tag, in: query, required: false, schema: {type: string}, example: latest}
+        - {name: hash, in: query, required: false, schema: {type: string}, example: 'sha256:6f1c2b8e4d5a7c9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70'}
+      responses:
+        '200':
+          description: Resolved published version
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResolveVersionEnvelope'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/skills/{namespace}/{slug}/versions/{version}/files:
+    get:
+      tags: [Public Reads]
+      summary: List packaged files of a published version
+      operationId: listVersionFiles
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Slug'
+        - $ref: '#/components/parameters/Version'
+        - {name: skillId, in: query, required: false, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: File tree
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SkillFileListEnvelope'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/skills/{namespace}/{slug}/versions/{version}/file:
+    get:
+      tags: [Public Reads]
+      summary: Read a single packaged file
+      operationId: getVersionFileContent
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Slug'
+        - $ref: '#/components/parameters/Version'
+        - {name: path, in: query, required: true, schema: {type: string}, example: SKILL.md}
+        - {name: skillId, in: query, required: false, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: Raw file bytes
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/resolve:
+    get:
+      tags: [Compat (ClawHub)]
+      summary: Compat resolve by query slug
+      operationId: compatResolveByQuery
+      description: >-
+        Resolves a legacy slug (or canonical `namespace--slug`) to a published
+        version. An explicit non-published version fails with 400; an unknown
+        or inaccessible template with 404.
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - {name: slug, in: query, required: true, schema: {type: string}, example: example-template}
+        - {name: version, in: query, required: false, schema: {type: string, default: latest}, example: latest}
+        - {name: hash, in: query, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: Compat resolved version
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClawHubResolveResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/resolve/{canonicalSlug}:
+    get:
+      tags: [Compat (ClawHub)]
+      summary: Compat resolve by canonical slug
+      operationId: compatResolveByPath
+      description: >-
+        Resolves a canonical `namespace--slug` (or bare global slug) to a
+        published version. An explicit non-published version fails with 400; an
+        unknown or inaccessible template with 404.
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - {name: canonicalSlug, in: path, required: true, schema: {type: string}, example: global--example-template}
+        - {name: version, in: query, required: false, schema: {type: string, default: latest}, example: latest}
+      responses:
+        '200':
+          description: Compat resolved version
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClawHubResolveResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/download:
+    get:
+      tags: [Compat (ClawHub)]
+      summary: Compat download redirect by query slug
+      operationId: compatDownloadByQuery
+      description: >-
+        Validates visibility and that the target version is PUBLISHED and
+        installable before redirecting. Unknown, inaccessible, or unpublished
+        targets return 404 (no redirect).
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - {name: slug, in: query, required: true, schema: {type: string}, example: example-template}
+        - {name: version, in: query, required: false, schema: {type: string, default: latest}, example: latest}
+      responses:
+        '302': {$ref: '#/components/responses/DownloadRedirect'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/download/{canonicalSlug}:
+    get:
+      tags: [Compat (ClawHub)]
+      summary: Compat download redirect by canonical slug
+      operationId: compatDownloadByPath
+      description: >-
+        Validates visibility and that the target version is PUBLISHED and
+        installable before redirecting. Unpublished targets return 404.
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - {name: canonicalSlug, in: path, required: true, schema: {type: string}, example: global--example-template}
+        - {name: version, in: query, required: false, schema: {type: string, default: latest}, example: latest}
+      responses:
+        '302': {$ref: '#/components/responses/DownloadRedirect'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/skills/{canonicalSlug}:
+    get:
+      tags: [Compat (ClawHub)]
+      summary: Compat skill detail
+      operationId: compatGetSkill
+      description: >-
+        Returns the PUBLISHED version only; 404 when no PUBLISHED version
+        exists, including when only a pending/draft version exists.
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - {name: canonicalSlug, in: path, required: true, schema: {type: string}, example: example-template}
+      responses:
+        '200':
+          description: Compat skill detail
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClawHubSkillResponse'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/cli/v1/skills/search:
+    get:
+      tags: [Compat (ClawHub)]
+      summary: CLI installable search
+      operationId: cliSearchSkills
+      description: Only skills with an installable published latest version.
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - {name: q, in: query, required: false, schema: {type: string}, example: example}
+        - {name: limit, in: query, required: false, schema: {type: integer, default: 20, minimum: 1}}
+      responses:
+        '200':
+          description: CLI search result
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CliSearchEnvelope'}
+  /api/cli/v1/skills/{namespace}/{slug}/resolve:
+    get:
+      tags: [Compat (ClawHub)]
+      summary: CLI resolve published version
+      operationId: cliResolveSkill
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Slug'
+        - {name: version, in: query, required: false, schema: {type: string}, example: 1.0.0}
+        - {name: skillId, in: query, required: false, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: Resolved published version
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CliResolveEnvelope'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/cli/v1/skills/{namespace}/{slug}/download:
+    get:
+      tags: [Compat (ClawHub)]
+      summary: CLI download latest published version
+      operationId: cliDownloadLatestSkill
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Slug'
+        - {name: skillId, in: query, required: false, schema: {type: integer, format: int64}}
+      responses:
+        '200': {$ref: '#/components/responses/Download'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/cli/v1/skills/{namespace}/{slug}/versions/{version}/download:
+    get:
+      tags: [Compat (ClawHub)]
+      summary: CLI download explicit published version
+      operationId: cliDownloadSkillVersion
+      security:
+        - {}
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Slug'
+        - $ref: '#/components/parameters/Version'
+        - {name: skillId, in: query, required: false, schema: {type: integer, format: int64}}
+      responses:
+        '200': {$ref: '#/components/responses/Download'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/skills/{namespace}/publish:
+    post:
+      tags: [Submit]
+      summary: Submit a new template or version
+      operationId: publishTemplate
+      description: >-
+        Authenticated + skill:submit. Returns PublishResponse; status is
+        PENDING_REVIEW for reviewed submissions.
+      security:
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, visibility]
+              properties:
+                file: {type: string, format: binary, description: ZIP package with root SKILL.md}
+                visibility: {type: string, enum: [PUBLIC, NAMESPACE_ONLY, PRIVATE]}
+                confirmWarnings: {type: boolean, default: false}
+                changelog: {type: string, maxLength: 4000}
+                displayName: {type: string, maxLength: 200}
+                shortDescription: {type: string, maxLength: 200}
+                overview: {type: string}
+                expectedSlug: {type: string}
+                skillId: {type: integer, format: int64}
+      responses:
+        '200':
+          description: Publish result
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublishResponseEnvelope'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/skills/{namespace}/{slug}/proposals:
+    post:
+      tags: [Proposals]
+      summary: Create an edit proposal for an existing template
+      operationId: createEditProposal
+      description: >-
+        Authenticated + skill:submit (multipart `file`, required `baseVersion`,
+        optional `confirmWarnings`, `changelog`). Creates a PENDING_REVIEW
+        version under the existing template against `baseVersion`. A stale base
+        fails with 409. Response is the publish response shape with
+        status PENDING_REVIEW. The published version and latest are unchanged
+        until approval.
+      security:
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Slug'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, baseVersion]
+              properties:
+                file: {type: string, format: binary, description: ZIP package of the proposed version}
+                baseVersion: {type: string, example: 1.0.0, description: Published version the edit is based on}
+                confirmWarnings: {type: boolean, default: false}
+                changelog: {type: string, maxLength: 4000, example: Clarify the example script}
+      responses:
+        '200':
+          description: Proposal created as PENDING_REVIEW
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublishResponseEnvelope'}
+              example:
+                code: 0
+                msg: Published
+                data:
+                  skillId: 101
+                  namespace: global
+                  slug: example-template
+                  version: 1.1.0
+                  status: PENDING_REVIEW
+                  fileCount: 2
+                  totalSize: 2110
+                timestamp: '2026-01-03T08:30:00Z'
+                requestId: req-example-proposal-001
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/web/skills/{namespace}/{slug}/proposals:
+    post:
+      tags: [Proposals]
+      summary: Create an edit proposal (web surface)
+      operationId: createEditProposalWeb
+      description: Identical contract to POST /api/v1/skills/{namespace}/{slug}/proposals.
+      security:
+        - sessionAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Namespace'
+        - $ref: '#/components/parameters/Slug'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, baseVersion]
+              properties:
+                file: {type: string, format: binary}
+                baseVersion: {type: string, example: 1.0.0}
+                confirmWarnings: {type: boolean, default: false}
+                changelog: {type: string, maxLength: 4000}
+      responses:
+        '200':
+          description: Proposal created as PENDING_REVIEW
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublishResponseEnvelope'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/reviews:
+    get:
+      tags: [Reviews]
+      summary: List review tasks
+      operationId: listReviews
+      description: Browser-session authenticated. Not reachable with client API tokens at any scope.
+      security:
+        - sessionAuth: []
+      parameters:
+        - {name: status, in: query, required: false, schema: {type: string, default: PENDING}, example: PENDING}
+        - {name: namespaceId, in: query, required: false, schema: {type: integer, format: int64}}
+        - {name: q, in: query, required: false, schema: {type: string}}
+        - {name: page, in: query, required: false, schema: {type: integer, default: 0, minimum: 0}}
+        - {name: size, in: query, required: false, schema: {type: integer, default: 20, minimum: 1}}
+      responses:
+        '200':
+          description: Review task page
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewTaskPageEnvelope'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/reviews/{id}:
+    get:
+      tags: [Reviews]
+      summary: Review task detail
+      operationId: getReviewDetail
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReviewId'
+      responses:
+        '200':
+          description: Review task
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewTaskEnvelope'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/reviews/{id}/skill-detail:
+    get:
+      tags: [Reviews]
+      summary: Review-bound skill detail
+      operationId: getReviewSkillDetail
+      description: Review-bound package snapshot, including the unpublished version, for the assigned reviewer session.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReviewId'
+        - {name: includeDocumentation, in: query, required: false, schema: {type: boolean, default: true}}
+      responses:
+        '200':
+          description: Review skill detail
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewSkillDetailEnvelope'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/reviews/{id}/download:
+    get:
+      tags: [Reviews]
+      summary: Download the review-bound package
+      operationId: downloadReviewVersion
+      description: Assigned reviewer access to the unpublished review-bound package. Not a public download path.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReviewId'
+      responses:
+        '200': {$ref: '#/components/responses/Download'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/reviews/{id}/approve:
+    post:
+      tags: [Reviews]
+      summary: Approve a review task
+      operationId: approveReview
+      description: >-
+        Only a current assigned reviewer (evaluated at decision time) may
+        decide a SKILL_VERSION task. Admin without assignment => 403. Double
+        decision fails. Stale base at approval => 409. Approval publishes a new
+        version and moves latest; the prior published version stays immutable.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReviewId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReviewActionRequest'}
+            example: {comment: Looks good; example script is correct.}
+      responses:
+        '200':
+          description: Approved task
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewTaskEnvelope'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/reviews/{id}/reject:
+    post:
+      tags: [Reviews]
+      summary: Reject a review task
+      operationId: rejectReview
+      description: >-
+        `comment` is required for rejection. Reject does not move the published
+        version or latest. Only a current assigned reviewer may decide.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReviewId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReviewActionRequest'}
+            example: {comment: Please keep the example script executable and update the description.}
+      responses:
+        '200':
+          description: Rejected task
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewTaskEnvelope'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/admin/review-templates/{skillId}/reviewers:
+    get:
+      tags: [Reviewer Assignment]
+      summary: List assigned reviewers for a template
+      operationId: listReviewers
+      description: SUPER_ADMIN browser session only. Session-only /api/v1/admin/** surface; never reachable with client API tokens.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SkillId'
+      responses:
+        '200':
+          description: Reviewer assignment
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewAssignmentEnvelope'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    post:
+      tags: [Reviewer Assignment]
+      summary: Assign a reviewer to a template
+      operationId: assignReviewer
+      description: SUPER_ADMIN browser session only. Not reachable with client API tokens at any scope.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SkillId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId: {type: string, example: alice}
+      responses:
+        '200':
+          description: Reviewer assignment
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewAssignmentEnvelope'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/admin/review-templates/{skillId}/reviewers/{userId}:
+    delete:
+      tags: [Reviewer Assignment]
+      summary: Remove an assigned reviewer
+      operationId: removeReviewer
+      description: SUPER_ADMIN browser session only. Not reachable with client API tokens at any scope.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SkillId'
+        - {name: userId, in: path, required: true, schema: {type: string}, example: alice}
+      responses:
+        '200':
+          description: Reviewer assignment
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewAssignmentEnvelope'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: SkillHub API token
+      description: >-
+        API token issued by SkillHub. A valid token overrides the Web Session;
+        invalid tokens return 401 without Session fallback. Client tokens carry
+        only skill:read/skill:submit in the default profile and never reach
+        review or admin routes.
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: SESSION
+      description: >-
+        Spring Session browser identity. Required for review and reviewer
+        assignment actions.
+  parameters:
+    Namespace:
+      name: namespace
+      in: path
+      required: true
+      schema: {type: string}
+      example: global
+      description: Namespace slug.
+    Slug:
+      name: slug
+      in: path
+      required: true
+      schema: {type: string}
+      example: example-template
+      description: Template slug.
+    Version:
+      name: version
+      in: path
+      required: true
+      schema: {type: string}
+      example: 1.0.0
+      description: Exact version string.
+    ReviewId:
+      name: id
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
+      example: 501
+      description: Review task id.
+    SkillId:
+      name: skillId
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
+      example: 101
+      description: Template (skill) id the reviewer list belongs to.
+  responses:
+    SkillDetailOK:
+      description: Published template detail for the caller
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/SkillDetailEnvelope'}
+    Download:
+      description: ZIP package stream
+      headers:
+        Content-Disposition:
+          schema: {type: string}
+          example: 'attachment; filename="Example Template-1.0.0.zip"'
+        Content-Length:
+          schema: {type: integer}
+      content:
+        application/zip:
+          schema: {type: string, format: binary}
+    DownloadRedirect:
+      description: Redirect to a presigned object-storage URL
+      headers:
+        Location:
+          schema: {type: string, format: uri}
+          example: 'https://download.example.invalid/object/packages/101/1001/bundle.zip'
+    BadRequest:
+      description: Invalid input, non-published/invalid version, or package validation failure
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+          example:
+            code: 400
+            msg: 'Version is not published: 1.1.0'
+            data: null
+            timestamp: '2026-01-03T11:00:02Z'
+            requestId: req-example-denied-003
+    Unauthorized:
+      description: No valid supported identity is present where required
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+          example:
+            code: 401
+            msg: Authentication required
+            data: null
+            timestamp: '2026-01-03T12:00:00Z'
+            requestId: req-example-anon-001
+    Forbidden:
+      description: Valid identity but insufficient permission or token scope
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+          examples:
+            accessDenied:
+              value:
+                code: 403
+                msg: 'Access denied to skill: example-template'
+                data: null
+                timestamp: '2026-01-03T11:00:00Z'
+                requestId: req-example-denied-001
+            missingScope:
+              value:
+                code: 403
+                msg: 'API token is missing required scope: skill:submit'
+                data: null
+                errorCode: error.apiToken.scope.missing
+                errorArgs: [skill:submit]
+                timestamp: '2026-01-03T12:00:04Z'
+                requestId: req-example-anon-005
+    NotFound:
+      description: Unknown or unpublished template/version
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+          example:
+            code: 404
+            msg: 'Skill not found: example-template'
+            data: null
+            timestamp: '2026-01-03T11:00:03Z'
+            requestId: req-example-denied-004
+    Conflict:
+      description: Stale baseVersion or concurrent update
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+          example:
+            code: 409
+            msg: Conflict
+            data: null
+            timestamp: '2026-01-03T08:31:00Z'
+            requestId: req-example-proposal-002
+  schemas:
+    Envelope:
+      type: object
+      required: [code, msg, data, timestamp, requestId]
+      properties:
+        code: {type: integer, format: int32}
+        msg: {type: string}
+        data: {type: object, nullable: true}
+        timestamp: {type: string, format: date-time}
+        requestId: {type: string, example: req-example-001}
+    ErrorEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data: {type: object, nullable: true, example: null}
+            errorCode: {type: string, nullable: true, example: error.apiToken.scope.missing}
+            errorArgs: {type: array, items: {type: string}, nullable: true, example: [skill:submit]}
+    SkillLifecycleVersion:
+      type: object
+      required: [id, version, status]
+      properties:
+        id: {type: integer, format: int64, example: 1001}
+        version: {type: string, example: 1.0.0}
+        status: {type: string, example: PUBLISHED}
+        displayName: {type: string, nullable: true, example: Example Template}
+        summary: {type: string, nullable: true}
+        syncRevision: {type: integer, nullable: true}
+    SkillSummary:
+      type: object
+      required: [id, slug, displayName, visibility, status, namespace]
+      properties:
+        id: {type: integer, format: int64, example: 101}
+        slug: {type: string, example: example-template}
+        displayName: {type: string, example: Example Template}
+        summary: {type: string, nullable: true}
+        visibility: {type: string, enum: [PUBLIC, NAMESPACE_ONLY, PRIVATE]}
+        status: {type: string, enum: [ACTIVE, HIDDEN, ARCHIVED]}
+        downloadCount: {type: integer, format: int64, nullable: true}
+        starCount: {type: integer, nullable: true}
+        ratingAvg: {type: number, nullable: true}
+        ratingCount: {type: integer, nullable: true}
+        namespace: {type: string, example: global}
+        updatedAt: {type: string, format: date-time, nullable: true}
+        ownerId: {type: string, nullable: true, example: alice}
+        ownerDisplayName: {type: string, nullable: true, example: Alice}
+        canSubmitPromotion: {type: boolean}
+        headlineVersion: {$ref: '#/components/schemas/SkillLifecycleVersion'}
+        publishedVersion: {$ref: '#/components/schemas/SkillLifecycleVersion'}
+        ownerPreviewVersion:
+          allOf: [{$ref: '#/components/schemas/SkillLifecycleVersion'}]
+          nullable: true
+          description: Always null for anonymous callers.
+        resolutionMode: {type: string, enum: [PUBLISHED, OWNER_PREVIEW, NONE]}
+        complianceSnapshot: {$ref: '#/components/schemas/ComplianceSnapshot'}
+        labels: {type: array, items: {$ref: '#/components/schemas/SkillLabel'}, nullable: true}
+        avatarUrl: {type: string, nullable: true}
+        hasVisibleSuites: {type: boolean}
+        source: {type: string, nullable: true, example: platform}
+    SkillSummaryPageEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [items, total, page, size]
+              properties:
+                items: {type: array, items: {$ref: '#/components/schemas/SkillSummary'}}
+                total: {type: integer, format: int64}
+                page: {type: integer}
+                size: {type: integer}
+    SkillDetail:
+      type: object
+      required: [id, slug, displayName, visibility, status, namespace, resolutionMode]
+      properties:
+        id: {type: integer, format: int64, example: 101}
+        slug: {type: string, example: example-template}
+        displayName: {type: string, example: Example Template}
+        ownerId: {type: string, nullable: true, example: alice}
+        ownerDisplayName: {type: string, nullable: true, example: Alice}
+        summary: {type: string, nullable: true}
+        visibility: {type: string, enum: [PUBLIC, NAMESPACE_ONLY, PRIVATE]}
+        status: {type: string, enum: [ACTIVE, HIDDEN, ARCHIVED]}
+        downloadCount: {type: integer, format: int64, nullable: true}
+        starCount: {type: integer, nullable: true}
+        subscriptionCount: {type: integer, nullable: true}
+        ratingAvg: {type: number, nullable: true}
+        ratingCount: {type: integer, nullable: true}
+        hidden: {type: boolean}
+        namespace: {type: string, example: global}
+        labels: {type: array, items: {$ref: '#/components/schemas/SkillLabel'}}
+        canManageLifecycle: {type: boolean, description: false for anonymous}
+        canSubmitPromotion: {type: boolean}
+        canInteract: {type: boolean}
+        canReport: {type: boolean}
+        headlineVersion: {$ref: '#/components/schemas/SkillLifecycleVersion'}
+        publishedVersion: {$ref: '#/components/schemas/SkillLifecycleVersion'}
+        ownerPreviewVersion:
+          allOf: [{$ref: '#/components/schemas/SkillLifecycleVersion'}]
+          nullable: true
+          description: Null for anonymous callers; only owner/managers see a preview.
+        ownerPreviewReviewComment: {type: string, nullable: true}
+        resolutionMode: {type: string, enum: [PUBLISHED, OWNER_PREVIEW, NONE]}
+        entryForSuites: {type: array, items: {type: object}}
+        memberOfSuites:
+          type: object
+          properties:
+            items: {type: array, items: {type: object}}
+            total: {type: integer, format: int64}
+            page: {type: integer}
+            size: {type: integer}
+        avatarUrl: {type: string, nullable: true}
+        ownerReadOnly: {type: boolean}
+        githubSource: {type: object, nullable: true}
+        webUrl: {type: string, format: uri, nullable: true}
+    SkillDetailEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data: {$ref: '#/components/schemas/SkillDetail'}
+    SkillVersion:
+      type: object
+      required: [id, version, status, fileCount, totalSize, downloadAvailable]
+      properties:
+        id: {type: integer, format: int64, example: 1001}
+        version: {type: string, example: 1.0.0}
+        syncRevision: {type: integer, nullable: true}
+        status: {type: string, enum: [DRAFT, SCANNING, SCAN_FAILED, UPLOADED, PENDING_REVIEW, PUBLISHED, REJECTED, YANKED]}
+        changelog: {type: string, nullable: true}
+        fileCount: {type: integer}
+        totalSize: {type: integer, format: int64}
+        publishedAt: {type: string, format: date-time, nullable: true}
+        downloadAvailable: {type: boolean}
+        complianceSnapshot: {$ref: '#/components/schemas/ComplianceSnapshot'}
+    SkillVersionPageEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [items, total, page, size]
+              properties:
+                items: {type: array, items: {$ref: '#/components/schemas/SkillVersion'}}
+                total: {type: integer, format: int64}
+                page: {type: integer}
+                size: {type: integer}
+    SkillVersionDetail:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        version: {type: string}
+        status: {type: string}
+        changelog: {type: string, nullable: true}
+        fileCount: {type: integer}
+        totalSize: {type: integer, format: int64}
+        publishedAt: {type: string, format: date-time, nullable: true}
+        parsedMetadataJson: {type: string, nullable: true}
+        manifestJson: {type: string, nullable: true}
+        complianceSnapshot: {$ref: '#/components/schemas/ComplianceSnapshot'}
+        githubSource: {type: object, nullable: true}
+    SkillVersionDetailEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data: {$ref: '#/components/schemas/SkillVersionDetail'}
+    SkillFile:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        filePath: {type: string, example: SKILL.md}
+        fileSize: {type: integer, format: int64}
+        contentType: {type: string, example: text/markdown}
+        sha256: {type: string, example: 6f1c2b8e4d5a7c9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70}
+    SkillFileListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data: {type: array, items: {$ref: '#/components/schemas/SkillFile'}}
+    ResolveVersion:
+      type: object
+      required: [skillId, namespace, slug, version, versionId, fingerprint, downloadUrl]
+      properties:
+        skillId: {type: integer, format: int64, example: 101}
+        namespace: {type: string, example: global}
+        slug: {type: string, example: example-template}
+        version: {type: string, example: 1.0.0}
+        versionId: {type: integer, format: int64, example: 1001}
+        fingerprint: {type: string, example: 'sha256:6f1c2b8e4d5a7c9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70'}
+        matched: {type: boolean, nullable: true}
+        downloadUrl: {type: string, example: '/api/v1/skills/global/example-template/versions/1.0.0/download?skillId=101'}
+    ResolveVersionEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data: {$ref: '#/components/schemas/ResolveVersion'}
+    CliSearchEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [items, total, limit]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      namespace: {type: string, example: global}
+                      slug: {type: string, example: example-template}
+                      latestVersion: {type: string, example: 1.0.0}
+                      summary: {type: string, nullable: true}
+                total: {type: integer, format: int64}
+                limit: {type: integer}
+    CliResolveEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                namespace: {type: string, example: global}
+                slug: {type: string, example: example-template}
+                version: {type: string, example: 1.0.0}
+                versionId: {type: integer, format: int64, example: 1001}
+                fingerprint: {type: string}
+                downloadUrl: {type: string}
+    ClawHubSkillListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              slug: {type: string, example: example-template}
+              displayName: {type: string, example: Example Template}
+              summary: {type: string, nullable: true}
+              tags: {type: object}
+              stats: {type: object}
+              createdAt: {type: integer, format: int64}
+              updatedAt: {type: integer, format: int64}
+              latestVersion:
+                type: object
+                nullable: true
+                properties:
+                  version: {type: string, example: 1.0.0}
+                  createdAt: {type: integer, format: int64}
+                  changelog: {type: string, nullable: true}
+                  license: {type: string, nullable: true, description: Always null in contract version 1}
+              labels:
+                type: array
+                items: {$ref: '#/components/schemas/SkillLabel'}
+                nullable: true
+        nextCursor: {type: string, nullable: true}
+    ClawHubSearchResponse:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              slug: {type: string, example: example-template}
+              displayName: {type: string, nullable: true}
+              summary: {type: string, nullable: true}
+              version: {type: string, nullable: true}
+              score: {type: number, format: double}
+              updatedAt: {type: integer, format: int64, nullable: true}
+    ClawHubResolveResponse:
+      type: object
+      properties:
+        match:
+          type: object
+          nullable: true
+          properties:
+            version: {type: string, example: 1.0.0}
+        latestVersion:
+          type: object
+          nullable: true
+          properties:
+            version: {type: string, example: 1.0.0}
+    ClawHubSkillResponse:
+      type: object
+      properties:
+        skill:
+          type: object
+          nullable: true
+          properties:
+            slug: {type: string, example: example-template}
+            displayName: {type: string, nullable: true}
+            summary: {type: string, nullable: true}
+            tags: {type: object}
+            stats: {type: object}
+            createdAt: {type: integer, format: int64}
+            updatedAt: {type: integer, format: int64}
+        latestVersion:
+          type: object
+          nullable: true
+          description: PUBLISHED version only; null is never returned for a 200 (404 when no published version exists).
+          properties:
+            version: {type: string, example: 1.0.0}
+            createdAt: {type: integer, format: int64}
+            changelog: {type: string, nullable: true}
+            license: {type: string, nullable: true}
+        owner: {type: object, nullable: true}
+        moderation:
+          type: object
+          properties:
+            isSuspicious: {type: boolean}
+            isMalwareBlocked: {type: boolean}
+            verdict: {type: string, enum: [clean, pending, blocked, rejected]}
+            reasonCodes: {type: array, items: {type: string}}
+            updatedAt: {type: integer, format: int64, nullable: true}
+            engineVersion: {type: string, nullable: true}
+            summary: {type: string, nullable: true}
+    PublishResponse:
+      type: object
+      required: [skillId, namespace, slug, version, status, fileCount, totalSize]
+      properties:
+        skillId: {type: integer, format: int64, example: 101}
+        namespace: {type: string, example: global}
+        slug: {type: string, example: example-template}
+        version: {type: string, example: 1.1.0}
+        status: {type: string, example: PENDING_REVIEW}
+        fileCount: {type: integer, example: 2}
+        totalSize: {type: integer, format: int64, example: 2110}
+    PublishResponseEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data: {$ref: '#/components/schemas/PublishResponse'}
+    ReviewActionRequest:
+      type: object
+      properties:
+        comment: {type: string, nullable: true, description: Optional on approve; required on reject}
+    ReviewTask:
+      type: object
+      required: [id, skillVersionId, status, subjectType]
+      properties:
+        id: {type: integer, format: int64, example: 501}
+        skillVersionId: {type: integer, format: int64, example: 1002}
+        namespace: {type: string, example: global}
+        skillSlug: {type: string, example: example-template}
+        version: {type: string, example: 1.1.0}
+        status: {type: string, enum: [PENDING, APPROVED, REJECTED, WITHDRAWN]}
+        submittedBy: {type: string, nullable: true, example: bob}
+        submittedByName: {type: string, nullable: true, example: Bob}
+        reviewedBy: {type: string, nullable: true, example: alice}
+        reviewedByName: {type: string, nullable: true, example: Alice}
+        reviewComment: {type: string, nullable: true}
+        submittedAt: {type: string, format: date-time, nullable: true}
+        reviewedAt: {type: string, format: date-time, nullable: true}
+        subjectType: {type: string, example: SKILL_VERSION}
+        subjectId: {type: integer, format: int64, nullable: true}
+        subjectVersionId: {type: integer, format: int64, nullable: true}
+        subjectSlug: {type: string, nullable: true}
+        avatarCandidateId: {type: integer, format: int64, nullable: true}
+        avatarRemoval: {type: boolean}
+        previousVisibility: {type: string, nullable: true}
+        requestedVisibility: {type: string, nullable: true}
+        originType: {type: string, example: USER}
+        displayName: {type: string, nullable: true}
+        summary: {type: string, nullable: true}
+        reviewKind: {type: string, nullable: true}
+        canReview: {type: boolean, description: True only for a current assigned reviewer of the template}
+        decisionMethod: {type: string, nullable: true, example: HUMAN}
+        decisionScanTaskId: {type: string, nullable: true}
+        autoPublicationGrantId: {type: string, nullable: true}
+        scanVerdict: {type: string, nullable: true}
+    ReviewTaskEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data: {$ref: '#/components/schemas/ReviewTask'}
+    ReviewTaskPageEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                items: {type: array, items: {$ref: '#/components/schemas/ReviewTask'}}
+                total: {type: integer, format: int64}
+                page: {type: integer}
+                size: {type: integer}
+    ReviewSkillDetailEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                skill: {$ref: '#/components/schemas/SkillDetail'}
+                versions: {type: array, items: {$ref: '#/components/schemas/SkillVersion'}}
+                files: {type: array, items: {$ref: '#/components/schemas/SkillFile'}}
+                documentationPath: {type: string, nullable: true, example: SKILL.md}
+                documentationContent: {type: string, nullable: true}
+                downloadUrl: {type: string, nullable: true, example: '/api/v1/reviews/501/download'}
+                activeVersion: {type: string, nullable: true, example: 1.1.0}
+                avatarChange: {type: object, nullable: true}
+                visibilityChange: {type: object, nullable: true}
+                presentation: {type: object, nullable: true}
+                comparison: {type: object, nullable: true}
+    ReviewerAssignment:
+      type: object
+      required: [skillId, reviewers]
+      properties:
+        skillId: {type: integer, format: int64, example: 101}
+        reviewers:
+          type: array
+          items:
+            type: object
+            required: [userId, displayName, assignedBy, assignedAt]
+            properties:
+              userId: {type: string, example: alice}
+              displayName: {type: string, example: Alice}
+              assignedBy: {type: string, example: carol}
+              assignedAt: {type: string, format: date-time, example: '2026-01-03T09:15:00Z'}
+    ReviewAssignmentEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data: {$ref: '#/components/schemas/ReviewerAssignment'}
+    SkillLabel:
+      type: object
+      properties:
+        slug: {type: string, example: featured}
+        type: {type: string, example: RECOMMENDED}
+        displayName: {type: string, example: Featured}
+    ComplianceSnapshot:
+      type: object
+      nullable: true
+      properties:
+        schemaVersion: {type: string, example: '1.0'}
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              standard: {type: string, example: mitre-attack}
+              version: {type: string, example: v19.1}
+              controlId: {type: string, example: T1059}
+              title: {type: string, nullable: true}
+              evidence: {type: array, items: {type: object}}
+        digest: {type: string, nullable: true}

@@ -1,0 +1,114 @@
+{
+  "contractVersion": 1,
+  "negative": true,
+  "cases": [
+    {
+      "description": "Anonymous downloads the latest version while the raw latest pointer references a PENDING_REVIEW version.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/skills/global/example-template/download",
+        "headers": {}
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "code": 403,
+          "msg": "Access denied to skill: example-template",
+          "data": null,
+          "timestamp": "2026-01-03T11:00:00Z",
+          "requestId": "req-example-denied-001"
+        }
+      }
+    },
+    {
+      "description": "Anonymous downloads an explicit non-published version (pending/uploaded/scanning/rejected/yanked).",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/skills/global/example-template/versions/1.1.0/download",
+        "headers": {}
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "code": 403,
+          "msg": "Access denied to skill: example-template",
+          "data": null,
+          "timestamp": "2026-01-03T11:00:01Z",
+          "requestId": "req-example-denied-002"
+        }
+      }
+    },
+    {
+      "description": "Anonymous resolves an explicit non-published version of a PUBLIC template that has a published release.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/skills/global/example-template/resolve",
+        "query": "version=1.1.0",
+        "headers": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "code": 400,
+          "msg": "Version is not published: 1.1.0",
+          "data": null,
+          "timestamp": "2026-01-03T11:00:02Z",
+          "requestId": "req-example-denied-003"
+        }
+      }
+    },
+    {
+      "description": "Anonymous reads a template that has no published version at all (draft/pending only).",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/skills/global/example-template",
+        "headers": {}
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "code": 404,
+          "msg": "Skill not found: example-template",
+          "data": null,
+          "timestamp": "2026-01-03T11:00:03Z",
+          "requestId": "req-example-denied-004"
+        }
+      }
+    },
+    {
+      "description": "Anonymous compat download by canonical slug for an unpublished version: refused without a redirect.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/download/example-template",
+        "query": "version=1.1.0",
+        "headers": {}
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "code": 404,
+          "msg": "Skill not found: example-template",
+          "data": null,
+          "timestamp": "2026-01-03T11:00:04Z",
+          "requestId": "req-example-denied-005"
+        }
+      }
+    }
+  ],
+  "notes": "Negative fixture. Non-published content is refused with 403/404 and no data; no package content is disclosed and no download counter moves."
+}

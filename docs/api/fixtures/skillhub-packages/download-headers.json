@@ -1,0 +1,25 @@
+{
+  "contractVersion": 1,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/skills/global/example-template/versions/1.0.0/download",
+    "query": "",
+    "headers": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/zip",
+      "Content-Disposition": "attachment; filename=\"Example Template-1.0.0.zip\"",
+      "Content-Length": "2048"
+    },
+    "body": "<binary ZIP archive: SKILL.md + scripts/example.sh>"
+  },
+  "redirectVariant": {
+    "status": 302,
+    "headers": {
+      "Location": "https://download.example.invalid/object/packages/101/1001/bundle.zip"
+    }
+  },
+  "notes": "Positive fixture. Anonymous download of a PUBLISHED version either streams the ZIP (Content-Disposition + Content-Type application/zip + Content-Length) or answers 302 with a presigned Location. The redirect target is an object URL, never a page that would expose unpublished data."
+}

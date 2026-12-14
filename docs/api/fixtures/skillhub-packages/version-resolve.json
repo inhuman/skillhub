@@ -1,0 +1,32 @@
+{
+  "contractVersion": 1,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/skills/global/example-template/resolve",
+    "query": "version=1.0.0",
+    "headers": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "code": 0,
+      "msg": "OK",
+      "data": {
+        "skillId": 101,
+        "namespace": "global",
+        "slug": "example-template",
+        "version": "1.0.0",
+        "versionId": 1001,
+        "fingerprint": "sha256:6f1c2b8e4d5a7c9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70",
+        "matched": null,
+        "downloadUrl": "/api/v1/skills/global/example-template/versions/1.0.0/download?skillId=101"
+      },
+      "timestamp": "2026-01-02T10:00:05Z",
+      "requestId": "req-example-resolve-001"
+    }
+  },
+  "notes": "Positive fixture. Explicit PUBLISHED version resolves with a content fingerprint and a concrete download URL. An explicit non-published version is refused (see error-unpublished.json)."
+}

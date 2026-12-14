@@ -1,0 +1,30 @@
+{
+  "contractVersion": 1,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/skills/global/example-template/proposals",
+    "description": "See proposal-request.json for the multipart request."
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "code": 0,
+      "msg": "Published",
+      "data": {
+        "skillId": 101,
+        "namespace": "global",
+        "slug": "example-template",
+        "version": "1.1.0",
+        "status": "PENDING_REVIEW",
+        "fileCount": 2,
+        "totalSize": 2110
+      },
+      "timestamp": "2026-01-03T08:30:00Z",
+      "requestId": "req-example-proposal-001"
+    }
+  },
+  "notes": "Positive fixture. The proposal creates a PENDING_REVIEW version under the existing template and returns the publish response shape. The published 1.0.0 version and latest are unchanged."
+}

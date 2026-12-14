@@ -1,0 +1,66 @@
+{
+  "contractVersion": 1,
+  "request": {
+    "method": "GET",
+    "path": "/api/web/skills",
+    "query": "q=example&page=0&size=20",
+    "headers": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "code": 0,
+      "msg": "OK",
+      "data": {
+        "items": [
+          {
+            "id": 101,
+            "slug": "example-template",
+            "displayName": "Example Template",
+            "summary": "A synthetic example template for contract fixtures",
+            "visibility": "PUBLIC",
+            "status": "ACTIVE",
+            "downloadCount": 12,
+            "starCount": 3,
+            "ratingAvg": 4.5,
+            "ratingCount": 2,
+            "namespace": "global",
+            "updatedAt": "2026-01-02T10:00:00Z",
+            "ownerId": "alice",
+            "ownerDisplayName": "Alice",
+            "canSubmitPromotion": false,
+            "headlineVersion": {
+              "id": 1001,
+              "version": "1.0.0",
+              "status": "PUBLISHED",
+              "displayName": "Example Template",
+              "summary": "A synthetic example template for contract fixtures"
+            },
+            "publishedVersion": {
+              "id": 1001,
+              "version": "1.0.0",
+              "status": "PUBLISHED",
+              "displayName": "Example Template",
+              "summary": "A synthetic example template for contract fixtures"
+            },
+            "ownerPreviewVersion": null,
+            "resolutionMode": "PUBLISHED",
+            "complianceSnapshot": null,
+            "avatarUrl": null,
+            "hasVisibleSuites": false,
+            "source": "platform"
+          }
+        ],
+        "total": 1,
+        "page": 0,
+        "size": 20
+      },
+      "timestamp": "2026-01-02T10:00:05Z",
+      "requestId": "req-example-search-001"
+    }
+  },
+  "notes": "Positive fixture. Anonymous portal search returns only published templates; ownerPreviewVersion is null; no draft/pending version appears."
+}

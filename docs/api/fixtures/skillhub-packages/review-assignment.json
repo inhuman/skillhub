@@ -1,0 +1,54 @@
+{
+  "contractVersion": 1,
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/review-templates/101/reviewers",
+      "headers": {
+        "Cookie": "SESSION=<SUPER_ADMIN browser session>"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/review-templates/101/reviewers",
+      "headers": {
+        "Cookie": "SESSION=<SUPER_ADMIN browser session>",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "userId": "alice"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/admin/review-templates/101/reviewers/alice",
+      "headers": {
+        "Cookie": "SESSION=<SUPER_ADMIN browser session>"
+      }
+    }
+  ],
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "code": 0,
+      "msg": "OK",
+      "data": {
+        "skillId": 101,
+        "reviewers": [
+          {
+            "userId": "alice",
+            "displayName": "Alice",
+            "assignedBy": "carol",
+            "assignedAt": "2026-01-03T09:15:00Z"
+          }
+        ]
+      },
+      "timestamp": "2026-01-03T09:15:00Z",
+      "requestId": "req-example-reviewers-001"
+    }
+  },
+  "notes": "Positive fixture. Admin reviewer assignment is a SUPER_ADMIN browser-session surface under /api/v1/admin/**; it is session-only and never reachable with client API tokens. The list is per template (skillId) and governs the first and every later version."
+}

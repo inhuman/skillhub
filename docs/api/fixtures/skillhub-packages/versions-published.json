@@ -1,0 +1,41 @@
+{
+  "contractVersion": 1,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/skills/global/example-template/versions",
+    "query": "page=0&size=20",
+    "headers": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "code": 0,
+      "msg": "OK",
+      "data": {
+        "items": [
+          {
+            "id": 1001,
+            "version": "1.0.0",
+            "syncRevision": null,
+            "status": "PUBLISHED",
+            "changelog": "Initial published version",
+            "fileCount": 2,
+            "totalSize": 2048,
+            "publishedAt": "2026-01-01T09:00:00Z",
+            "downloadAvailable": true,
+            "complianceSnapshot": null
+          }
+        ],
+        "total": 1,
+        "page": 0,
+        "size": 20
+      },
+      "timestamp": "2026-01-02T10:00:05Z",
+      "requestId": "req-example-versions-001"
+    }
+  },
+  "notes": "Positive fixture. Anonymous version list contains only PUBLISHED versions; a pending 1.1.0 version exists server-side but is absent here."
+}

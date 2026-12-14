@@ -1,0 +1,63 @@
+{
+  "contractVersion": 1,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/reviews",
+    "query": "status=PENDING&page=0&size=20",
+    "headers": {
+      "Cookie": "SESSION=<browser session; review routes are session-only>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "code": 0,
+      "msg": "OK",
+      "data": {
+        "items": [
+          {
+            "id": 501,
+            "skillVersionId": 1002,
+            "namespace": "global",
+            "skillSlug": "example-template",
+            "version": "1.1.0",
+            "status": "PENDING",
+            "submittedBy": "bob",
+            "submittedByName": "Bob",
+            "reviewedBy": null,
+            "reviewedByName": null,
+            "reviewComment": null,
+            "submittedAt": "2026-01-03T08:30:00Z",
+            "reviewedAt": null,
+            "subjectType": "SKILL_VERSION",
+            "subjectId": 101,
+            "subjectVersionId": 1002,
+            "subjectSlug": "example-template",
+            "avatarCandidateId": null,
+            "avatarRemoval": false,
+            "previousVisibility": null,
+            "requestedVisibility": null,
+            "originType": "USER",
+            "displayName": "Example Template",
+            "summary": "A synthetic example template for contract fixtures",
+            "reviewKind": null,
+            "canReview": true,
+            "decisionMethod": null,
+            "decisionScanTaskId": null,
+            "autoPublicationGrantId": null,
+            "scanVerdict": null
+          }
+        ],
+        "total": 1,
+        "page": 0,
+        "size": 20
+      },
+      "timestamp": "2026-01-03T09:00:00Z",
+      "requestId": "req-example-reviews-001"
+    }
+  },
+  "notes": "Positive fixture for an assigned reviewer's session. Review routes are not reachable with client API tokens at any scope. canReview is computed for the current caller against the per-template reviewer list at decision time."
+}
