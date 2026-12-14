@@ -593,6 +593,137 @@ class RouteSecurityPolicyRegistryTest {
         }
     }
 
+    @Test
+    void anonymousReadsOfPublishedSkillSurfacesArePermittedForEveryReadRoute() {
+        for (String prefix : List.of("/api/v1", "/api/web")) {
+            for (String route : List.of(
+                    prefix + "/skills",
+                    prefix + "/skills/global/example-template",
+                    prefix + "/skills/global/example-template/versions",
+                    prefix + "/skills/global/example-template/versions/1.0.0",
+                    prefix + "/skills/global/example-template/download",
+                    prefix + "/skills/global/example-template/versions/1.0.0/download",
+                    prefix + "/skills/global/example-template/versions/1.0.0/files",
+                    prefix + "/skills/global/example-template/versions/1.0.0/file",
+                    prefix + "/skills/global/example-template/resolve",
+                    prefix + "/skills/global/example-template/tags",
+                    prefix + "/skills/global/example-template/tags/latest/download",
+                    prefix + "/skills/global/example-template/tags/latest/files",
+                    prefix + "/skills/global/example-template/tags/latest/file",
+                    prefix + "/skills/global/example-template/labels",
+                    prefix + "/labels")) {
+                assertEquals(RouteSecurityPolicyRegistry.AccessLevel.PERMIT_ALL,
+                        registry.accessLevel("GET", route), route);
+            }
+        }
+        assertEquals(RouteSecurityPolicyRegistry.AccessLevel.PERMIT_ALL,
+                registry.accessLevel("GET", "/api/v1/search"));
+        assertEquals(RouteSecurityPolicyRegistry.AccessLevel.PERMIT_ALL,
+                registry.accessLevel("GET", "/api/v1/resolve/global--example-template"));
+        assertEquals(RouteSecurityPolicyRegistry.AccessLevel.PERMIT_ALL,
+                registry.accessLevel("GET", "/api/v1/download/global/example-template"));
+        assertEquals(RouteSecurityPolicyRegistry.AccessLevel.PERMIT_ALL,
+                registry.accessLevel("GET", "/api/cli/v1/skills/search"));
+        assertEquals(RouteSecurityPolicyRegistry.AccessLevel.PERMIT_ALL,
+                registry.accessLevel("GET", "/api/cli/v1/skills/global/example-template/resolve"));
+        assertEquals(RouteSecurityPolicyRegistry.AccessLevel.PERMIT_ALL,
+                registry.accessLevel("GET", "/api/cli/v1/skills/global/example-template/download"));
+        assertEquals(RouteSecurityPolicyRegistry.AccessLevel.PERMIT_ALL,
+                registry.accessLevel("GET", "/api/cli/v1/skills/global/example-template/versions/1.0.0/download"));
+    }
+
+    @Test
+    void anonymousWritesToSkillSurfacesAreNeverPermitted() {
+        for (String prefix : List.of("/api/v1", "/api/web")) {
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("POST", prefix + "/skills/global/publish"));
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("POST", prefix + "/skills/package-preview"));
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("POST", prefix + "/skills/global/example-template/submit-review"));
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("POST", prefix + "/skills/global/example-template/versions/1.0.0/yank"));
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("POST", prefix + "/skills/global/example-template/versions/1.0.0/withdraw-review"));
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("POST", prefix + "/skills/global/example-template/archive"));
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("PUT", prefix + "/skills/42/star"));
+        }
+        assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                registry.accessLevel("POST", "/api/cli/v1/skills/global/publish"));
+        assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                registry.accessLevel("POST", "/api/cli/v1/skills/global/publish/validate"));
+        assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                registry.accessLevel("DELETE", "/api/cli/v1/skills/global/example-template"));
+    }
+
+    @Test
+    void reviewAndAdminRoutesAreSessionOnlyAndNeverReachableWithClientScopes() {
+        Set<String> clientScopes = Set.of("skill:read", "skill:submit");
+        // Review workflow is authenticated-only (fallback) and has no API-token policy at all.
+        for (String path : List.of(
+                "/api/v1/reviews",
+                "/api/v1/reviews?status=PENDING",
+                "/api/v1/reviews/42",
+                "/api/v1/reviews/42/skill-detail",
+                "/api/v1/reviews/42/download",
+                "/api/web/reviews",
+                "/api/web/reviews/42")) {
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("GET", path.split("\\?")[0]), path);
+            assertFalse(registry.authorizeApiToken("GET", path.split("\\?")[0], ALL_SCOPES).allowed(), path);
+        }
+        for (String path : List.of(
+                "/api/v1/reviews/42/approve",
+                "/api/v1/reviews/42/reject",
+                "/api/web/reviews/42/approve",
+                "/api/web/reviews/42/reject")) {
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("POST", path), path);
+            assertFalse(registry.authorizeApiToken("POST", path, clientScopes).allowed(), path);
+            assertFalse(registry.authorizeApiToken("POST", path, ALL_SCOPES).allowed(), path);
+        }
+        // Admin reviewer assignment stays under the session-only admin surface.
+        for (String path : List.of(
+                "/api/v1/admin/review-templates/7/reviewers",
+                "/api/v1/admin/review-templates/7/reviewers/9")) {
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("GET", path), path);
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("POST", path), path);
+            assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                    registry.accessLevel("DELETE", path), path);
+            assertFalse(registry.authorizeApiToken("GET", path, ALL_SCOPES).allowed(), path);
+            assertFalse(registry.authorizeApiToken("POST", path, ALL_SCOPES).allowed(), path);
+            assertFalse(registry.authorizeApiToken("DELETE", path, ALL_SCOPES).allowed(), path);
+        }
+        assertTrue(registry.sessionOnlyRoutes().contains("ANY /api/v1/admin/**"));
+    }
+
+    @Test
+    void clientTokenProfileNeverMintsReviewOrManageScopes() {
+        String cliProfile = com.iflytek.skillhub.auth.token.ApiTokenScopes.CLI_SCOPE_JSON;
+        assertTrue(cliProfile.contains("skill:read"));
+        assertTrue(cliProfile.contains("skill:submit"));
+        for (String forbidden : List.of("review", "reviewer", "manage", "delete", "publish-private", "token:manage")) {
+            assertFalse(cliProfile.contains(forbidden), "client profile must not include " + forbidden);
+        }
+        // Tokens with only client scopes cannot reach any write beyond submission.
+        Set<String> clientScopes = Set.of("skill:read", "skill:submit");
+        for (String path : List.of(
+                "/api/v1/skills/global/example-template/visibility",
+                "/api/v1/skills/global/example-template/archive",
+                "/api/v1/skills/global/example-template/versions/1.0.0/yank",
+                "/api/v1/skills/global/example-template/confirm-publish",
+                "/api/v1/skills/global/example-template/versions/1.0.0/withdraw-review",
+                "/api/v1/skills/global/example-template/labels/featured",
+                "/api/v1/tokens")) {
+            assertFalse(registry.authorizeApiToken("POST", path, clientScopes).allowed(), path);
+            assertFalse(registry.authorizeApiToken("PUT", path, clientScopes).allowed(), path);
+        }
+    }
+
     private int indexOf(HttpMethod method, String pattern) {
         List<RouteSecurityPolicyRegistry.RouteAuthorizationPolicy> policies = registry.authorizationPolicies();
         for (int i = 0; i < policies.size(); i++) {

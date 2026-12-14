@@ -123,6 +123,12 @@ public class SkillDownloadService {
 
         SkillVersion version = skillVersionRepository.findById(skill.getLatestVersionId())
                 .orElseThrow(() -> new DomainBadRequestException("error.skill.version.latest.notFound"));
+        // The raw latest pointer may briefly reference a non-published version. Anonymous and
+        // non-manager callers must never reach it; managers keep their preview download path.
+        if (version.getStatus() != SkillVersionStatus.PUBLISHED
+                && !canManageSkillDraft(skill, currentUserId, userNsRoles)) {
+            throw VisibilityChecker.readDenied(skill, visibilityChecker.isDepartedOwner(skill, currentUserId));
+        }
 
         return downloadVersion(skill, version, currentUserId, userNsRoles);
     }
@@ -431,8 +437,25 @@ public class SkillDownloadService {
                     throw VisibilityChecker.readDenied(skill, visibilityChecker.isDepartedOwner(skill, currentUserId));
                 }
             }
-            default -> throw new DomainBadRequestException("error.skill.version.notDownloadable", version.getVersion());
+            default -> {
+                // SCANNING, SCAN_FAILED, YANKED: managers and the responsible user keep the
+                // unsafe-state diagnostic; anonymous and unrelated callers get the same denial as
+                // any other non-published version.
+                if (!canManageSkillDraft(skill, currentUserId, userNsRoles)
+                        && !isRecordedResponsible(skill, currentUserId)) {
+                    throw VisibilityChecker.readDenied(skill, visibilityChecker.isDepartedOwner(skill, currentUserId));
+                }
+                throw new DomainBadRequestException("error.skill.version.notDownloadable", version.getVersion());
+            }
         }
+    }
+
+    private boolean isRecordedResponsible(Skill skill, String currentUserId) {
+        if (currentUserId == null) {
+            return false;
+        }
+        String responsible = skill.isNamespaceOwned() ? skill.getMaintainerId() : skill.getOwnerId();
+        return currentUserId.equals(responsible);
     }
 
     private boolean canManageSkillDraft(Skill skill, String currentUserId, Map<Long, NamespaceRole> userNsRoles) {

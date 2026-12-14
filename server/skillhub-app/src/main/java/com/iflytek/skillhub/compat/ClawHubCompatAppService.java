@@ -141,8 +141,14 @@ public class ClawHubCompatAppService {
         return toResolveResponse(resolved);
     }
 
-    public String downloadLocationByPath(String canonicalSlug, String version) {
+    public String downloadLocationByPath(String canonicalSlug,
+                                         String version,
+                                         String userId,
+                                         Map<Long, NamespaceRole> userNsRoles) {
         SkillCoordinate coord = mapper.fromCanonical(canonicalSlug);
+        Map<Long, NamespaceRole> roles = normalizeRoles(userNsRoles);
+        compatSkillLookupService.resolveDownloadableVersion(
+                coord.namespace(), coord.slug(), version, userId, roles);
         return buildDownloadLocation(coord, version);
     }
 
@@ -150,7 +156,9 @@ public class ClawHubCompatAppService {
                                           String version,
                                           String userId,
                                           Map<Long, NamespaceRole> userNsRoles) {
-        SkillCoordinate coord = resolveQueryCoordinate(slug, userId, userNsRoles);
+        SkillCoordinate coord = resolveQueryCoordinate(slug, userId, normalizeRoles(userNsRoles));
+        compatSkillLookupService.resolveDownloadableVersion(
+                coord.namespace(), coord.slug(), version, userId, normalizeRoles(userNsRoles));
         return buildDownloadLocation(coord, version);
     }
 
@@ -258,7 +266,17 @@ public class ClawHubCompatAppService {
                 userId,
                 userNsRoles != null ? userNsRoles : Map.of()
         );
-        SkillVersion latestVersionEntity = context.latestVersion().orElse(null);
+        // Public compat reads expose only a PUBLISHED version. A pending/scanning/rejected
+        // version must never be reported through versionInfo or the moderation verdict.
+        SkillVersion latestVersionEntity = context.latestVersion()
+                .filter(version -> version.getStatus() == com.iflytek.skillhub.domain.skill.SkillVersionStatus.PUBLISHED)
+                .orElse(null);
+        if (latestVersionEntity == null) {
+            latestVersionEntity = compatSkillLookupService.findPublishedVersion(context.skill()).orElse(null);
+        }
+        if (latestVersionEntity == null) {
+            throw new DomainNotFoundException("error.skill.notFound", canonicalSlug);
+        }
 
         ClawHubSkillResponse.SkillInfo skillInfo = null;
         ClawHubSkillResponse.VersionInfo versionInfo = null;

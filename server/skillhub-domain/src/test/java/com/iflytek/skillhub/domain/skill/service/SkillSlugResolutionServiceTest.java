@@ -1,6 +1,5 @@
 package com.iflytek.skillhub.domain.skill.service;
 
-import com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException;
 import com.iflytek.skillhub.domain.shared.exception.DomainConflictException;
 import com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException;
 import com.iflytek.skillhub.domain.skill.Skill;
@@ -47,7 +46,7 @@ class SkillSlugResolutionServiceTest {
     void throwsWhenNoSkillMatchesSlug() {
         when(skillRepository.findByNamespaceIdAndSlug(1L, "demo")).thenReturn(List.of());
 
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(DomainNotFoundException.class, () ->
                 service.resolve(1L, "demo", "user-1", SkillSlugResolutionService.Preference.CURRENT_USER));
     }
 
@@ -56,7 +55,7 @@ class SkillSlugResolutionServiceTest {
         Skill otherUsersDraft = createSkill(3L, "demo", "user-2", null);
         when(skillRepository.findByNamespaceIdAndSlug(1L, "demo")).thenReturn(List.of(otherUsersDraft));
 
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(DomainNotFoundException.class, () ->
                 service.resolve(1L, "demo", null, SkillSlugResolutionService.Preference.CURRENT_USER));
     }
 
@@ -66,7 +65,7 @@ class SkillSlugResolutionServiceTest {
         hiddenPublishedSkill.setHidden(true);
         when(skillRepository.findByNamespaceIdAndSlug(1L, "demo")).thenReturn(List.of(hiddenPublishedSkill));
 
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(DomainNotFoundException.class, () ->
                 service.resolve(1L, "demo", "user-9", SkillSlugResolutionService.Preference.CURRENT_USER));
     }
 
@@ -122,7 +121,7 @@ class SkillSlugResolutionServiceTest {
         Skill second = createSkill(2L, "demo", "user-3", 22L, SkillVisibility.PRIVATE);
         when(skillRepository.findByNamespaceIdAndSlug(1L, "demo")).thenReturn(List.of(first, second));
 
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(DomainNotFoundException.class, () ->
                 service.resolve(1L, "demo", "user-9", SkillSlugResolutionService.Preference.CURRENT_USER));
     }
 

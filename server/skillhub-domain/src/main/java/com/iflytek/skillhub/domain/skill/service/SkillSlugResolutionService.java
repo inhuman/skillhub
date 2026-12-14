@@ -1,6 +1,5 @@
 package com.iflytek.skillhub.domain.skill.service;
 
-import com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException;
 import com.iflytek.skillhub.domain.shared.exception.DomainConflictException;
 import com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException;
 import com.iflytek.skillhub.domain.skill.Skill;
@@ -52,7 +51,7 @@ public class SkillSlugResolutionService {
                     .orElseThrow(() -> new DomainNotFoundException("error.skill.notFound", slug));
         }
         if (skills.isEmpty()) {
-            throw new DomainBadRequestException("error.skill.notFound", slug);
+            throw new DomainNotFoundException("error.skill.notFound", slug);
         }
 
         Optional<Skill> ownSkill = currentUserId == null
@@ -75,7 +74,7 @@ public class SkillSlugResolutionService {
                 return readable.get(0);
             }
             if (readable.isEmpty()) {
-                throw new DomainBadRequestException("error.skill.notFound", slug);
+                throw new DomainNotFoundException("error.skill.notFound", slug);
             }
             throw new DomainConflictException(
                     "error.skill.selectionRequired",
@@ -83,7 +82,7 @@ public class SkillSlugResolutionService {
                     readable.stream().map(skill -> String.valueOf(skill.getId())).collect(Collectors.joining(", ")));
         }
         if (candidates.isEmpty()) {
-            throw new DomainBadRequestException("error.skill.notFound", slug);
+            throw new DomainNotFoundException("error.skill.notFound", slug);
         }
         return candidates.get(0);
     }

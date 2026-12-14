@@ -12,7 +12,9 @@ import com.iflytek.skillhub.domain.namespace.NamespaceType;
 import com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException;
 import com.iflytek.skillhub.domain.skill.Skill;
 import com.iflytek.skillhub.domain.skill.SkillRepository;
+import com.iflytek.skillhub.domain.skill.SkillVersion;
 import com.iflytek.skillhub.domain.skill.SkillVersionRepository;
+import com.iflytek.skillhub.domain.skill.SkillVersionStatus;
 import com.iflytek.skillhub.domain.skill.SkillVisibility;
 import com.iflytek.skillhub.domain.skill.VisibilityChecker;
 import com.iflytek.skillhub.domain.skill.service.SkillSlugResolutionService;
@@ -110,6 +112,68 @@ class CompatSkillLookupServiceTest {
         );
 
         assertThat(result.skill().getId()).isEqualTo(7L);
+    }
+
+    @Test
+    void findPublishedVersion_fallsBackToNewestPublishedVersionWhenLatestPointerIsPending() {
+        Skill skill = skill(7L, 1L, "demo", SkillVisibility.PUBLIC, 71L);
+        SkillVersion pending = version(71L, "1.1.0", SkillVersionStatus.PENDING_REVIEW);
+        SkillVersion published = version(70L, "1.0.0", SkillVersionStatus.PUBLISHED);
+
+        when(skillVersionRepository.findById(71L)).thenReturn(Optional.of(pending));
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of(published));
+
+        Optional<SkillVersion> result = service.findPublishedVersion(skill);
+
+        assertThat(result).isPresent();
+        assertThat(result.get().getVersion()).isEqualTo("1.0.0");
+    }
+
+    @Test
+    void findPublishedVersion_isEmptyWhenOnlyUnpublishedVersionsExist() {
+        Skill skill = skill(7L, 1L, "demo", SkillVisibility.PUBLIC, 71L);
+        SkillVersion pending = version(71L, "1.1.0", SkillVersionStatus.PENDING_REVIEW);
+
+        when(skillVersionRepository.findById(71L)).thenReturn(Optional.of(pending));
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of());
+
+        assertThat(service.findPublishedVersion(skill)).isEmpty();
+    }
+
+    @Test
+    void requireDownloadablePublishedVersion_rejectsUnpublishedExplicitVersionAndYankedVersion() {
+        Skill skill = skill(7L, 1L, "demo", SkillVisibility.PUBLIC, 70L);
+        SkillVersion pending = version(71L, "1.1.0", SkillVersionStatus.PENDING_REVIEW);
+        SkillVersion yanked = version(70L, "1.0.0", SkillVersionStatus.PUBLISHED);
+        yanked.setYankedAt(java.time.Instant.parse("2026-06-12T00:00:00Z"));
+
+        when(skillVersionRepository.findBySkillIdAndVersion(7L, "1.1.0")).thenReturn(Optional.of(pending));
+        when(skillVersionRepository.findBySkillIdAndVersion(7L, "1.0.0")).thenReturn(Optional.of(yanked));
+
+        assertThatThrownBy(() -> service.requireDownloadablePublishedVersion(skill, "1.1.0"))
+                .isInstanceOf(DomainNotFoundException.class);
+        assertThatThrownBy(() -> service.requireDownloadablePublishedVersion(skill, "1.0.0"))
+                .isInstanceOf(DomainNotFoundException.class);
+    }
+
+    @Test
+    void requireDownloadablePublishedVersion_acceptsPublishedInstallableVersion() {
+        Skill skill = skill(7L, 1L, "demo", SkillVisibility.PUBLIC, 70L);
+        SkillVersion published = version(70L, "1.0.0", SkillVersionStatus.PUBLISHED);
+        published.setDownloadReady(true);
+        when(skillVersionRepository.findBySkillIdAndVersion(7L, "1.0.0")).thenReturn(Optional.of(published));
+
+        assertThat(service.requireDownloadablePublishedVersion(skill, "1.0.0").getId()).isEqualTo(70L);
+    }
+
+    private static SkillVersion version(Long id, String name, SkillVersionStatus status) {
+        SkillVersion version = new SkillVersion(7L, name, "owner-1");
+        ReflectionTestUtils.setField(version, "id", id);
+        version.setStatus(status);
+        version.setDownloadReady(status == SkillVersionStatus.PUBLISHED);
+        return version;
     }
 
     private static Skill skill(Long id, Long namespaceId, String slug, SkillVisibility visibility, Long latestVersionId) {

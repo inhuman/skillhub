@@ -453,7 +453,7 @@ class SkillQueryServiceTest {
         when(namespaceRepository.findBySlug(namespaceSlug)).thenReturn(Optional.of(namespace));
         when(skillRepository.findByNamespaceIdAndSlug(1L, skillSlug)).thenReturn(List.of(unpublishedSkill));
 
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () ->
                 service.getSkillDetail(namespaceSlug, skillSlug, viewerId, userNsRoles));
     }
 
@@ -1020,7 +1020,7 @@ class SkillQueryServiceTest {
         when(namespaceRepository.findBySlug(namespaceSlug)).thenReturn(Optional.of(namespace));
         when(skillRepository.findByNamespaceIdAndSlug(1L, skillSlug)).thenReturn(List.of(skill));
 
-        DomainBadRequestException ex = assertThrows(DomainBadRequestException.class, () ->
+        var ex = assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () ->
                 service.resolveVersion(namespaceSlug, skillSlug, null, null, null, null, Map.of()));
 
         assertEquals("error.skill.notFound", ex.messageCode());
@@ -1150,13 +1150,13 @@ class SkillQueryServiceTest {
         when(skillRepository.findByNamespaceIdAndSlug(2L, "archived")).thenReturn(List.of(archivedSkill));
         when(skillRepository.findByNamespaceIdAndSlug(1L, "unpublished")).thenReturn(List.of(unpublishedSkill));
 
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () ->
                 service.resolveVersion("global", "hidden", null, null, null, null, Map.of()));
         assertThrows(DomainForbiddenException.class, () ->
                 service.resolveVersion("global", "private", null, null, null, null, Map.of()));
         assertThrows(DomainForbiddenException.class, () ->
                 service.resolveVersion("archived", "archived", null, null, null, null, Map.of()));
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () ->
                 service.resolveVersion("global", "unpublished", null, null, null, null, Map.of()));
     }
 
@@ -1760,9 +1760,154 @@ class SkillQueryServiceTest {
         when(namespaceRepository.findBySlug("team")).thenReturn(Optional.of(namespace));
         when(skillRepository.findByNamespaceIdAndSlug(1L, "demo")).thenReturn(List.of(skill));
 
-        assertThrows(DomainBadRequestException.class, () -> service.listVersions(
+        assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () -> service.listVersions(
                 "team", "demo", null, Map.of(), PageRequest.of(0, 20), true));
         verifyNoInteractions(skillVersionRepository, objectStorageService);
+    }
+
+    @Test
+    void anonymousListVersionsShowsOnlyPublishedVersions() throws Exception {
+        Namespace namespace = new Namespace("global", "Global", "owner-1");
+        setId(namespace, 1L);
+        Skill skill = new Skill(1L, "demo", "owner-1", SkillVisibility.PUBLIC);
+        setId(skill, 1L);
+        skill.setStatus(SkillStatus.ACTIVE);
+        skill.setLatestVersionId(11L);
+
+        SkillVersion published = new SkillVersion(1L, "1.0.0", "owner-1");
+        setId(published, 10L);
+        published.setStatus(SkillVersionStatus.PUBLISHED);
+        SkillVersion pending = new SkillVersion(1L, "1.1.0", "owner-1");
+        setId(pending, 11L);
+        pending.setStatus(SkillVersionStatus.PENDING_REVIEW);
+        SkillVersion draft = new SkillVersion(1L, "1.2.0", "owner-1");
+        setId(draft, 12L);
+        draft.setStatus(SkillVersionStatus.DRAFT);
+
+        when(namespaceRepository.findBySlug("global")).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "demo")).thenReturn(List.of(skill));
+        when(skillVersionRepository.findBySkillIdAndStatus(1L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of(published));
+        lenient().when(skillVersionRepository.findBySkillId(1L)).thenReturn(List.of(published, pending, draft));
+
+        Page<SkillVersion> result = service.listVersions("global", "demo", null, Map.of(), PageRequest.of(0, 20));
+
+        assertEquals(List.of("1.0.0"), result.getContent().stream().map(SkillVersion::getVersion).toList());
+        verify(skillVersionRepository, never()).findBySkillId(1L);
+    }
+
+    @Test
+    void anonymousVersionDetailAndFilesRejectUnpublishedVersion() throws Exception {
+        Namespace namespace = new Namespace("global", "Global", "owner-1");
+        setId(namespace, 1L);
+        Skill skill = new Skill(1L, "demo", "owner-1", SkillVisibility.PUBLIC);
+        setId(skill, 1L);
+        skill.setStatus(SkillStatus.ACTIVE);
+        skill.setLatestVersionId(10L);
+
+        SkillVersion published = new SkillVersion(1L, "1.0.0", "owner-1");
+        setId(published, 10L);
+        published.setStatus(SkillVersionStatus.PUBLISHED);
+        SkillVersion pending = new SkillVersion(1L, "1.1.0", "owner-1");
+        setId(pending, 11L);
+        pending.setStatus(SkillVersionStatus.PENDING_REVIEW);
+
+        when(namespaceRepository.findBySlug("global")).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "demo")).thenReturn(List.of(skill));
+        when(skillVersionRepository.findBySkillIdAndVersion(1L, "1.1.0")).thenReturn(Optional.of(pending));
+        when(skillVersionRepository.findBySkillIdAndVersion(1L, "1.0.0")).thenReturn(Optional.of(published));
+
+        assertThrows(DomainBadRequestException.class, () ->
+                service.getVersionDetail("global", "demo", "1.1.0", null, Map.of()));
+        assertThrows(DomainBadRequestException.class, () ->
+                service.listFiles("global", "demo", "1.1.0", null, Map.of()));
+        assertThrows(DomainBadRequestException.class, () ->
+                service.getFileContent("global", "demo", "1.1.0", "SKILL.md", null, Map.of()));
+        // The published version remains readable anonymously.
+        SkillQueryService.SkillVersionDetailDTO detail =
+                service.getVersionDetail("global", "demo", "1.0.0", null, Map.of());
+        assertEquals("PUBLISHED", detail.status());
+        verifyNoInteractions(skillFileRepository, objectStorageService);
+    }
+
+    @Test
+    void anonymousResolveExplicitUnpublishedVersionIsDenied() throws Exception {
+        Namespace namespace = new Namespace("global", "Global", "owner-1");
+        setId(namespace, 1L);
+        Skill skill = new Skill(1L, "demo", "owner-1", SkillVisibility.PUBLIC);
+        setId(skill, 1L);
+        skill.setStatus(SkillStatus.ACTIVE);
+        skill.setLatestVersionId(10L);
+
+        SkillVersion pending = new SkillVersion(1L, "1.1.0", "owner-1");
+        setId(pending, 11L);
+        pending.setStatus(SkillVersionStatus.PENDING_REVIEW);
+
+        when(namespaceRepository.findBySlug("global")).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "demo")).thenReturn(List.of(skill));
+        when(skillVersionRepository.findBySkillIdAndVersion(1L, "1.1.0")).thenReturn(Optional.of(pending));
+
+        assertThrows(DomainBadRequestException.class, () ->
+                service.resolveVersion("global", "demo", "1.1.0", null, null, null, Map.of()));
+        verifyNoInteractions(skillFileRepository);
+    }
+
+    @Test
+    void anonymousResolveLatestUsesOnlyPublishedVersion() throws Exception {
+        Namespace namespace = new Namespace("global", "Global", "owner-1");
+        setId(namespace, 1L);
+        Skill skill = new Skill(1L, "demo", "owner-1", SkillVisibility.PUBLIC);
+        setId(skill, 1L);
+        skill.setStatus(SkillStatus.ACTIVE);
+        skill.setLatestVersionId(10L);
+
+        SkillVersion published = new SkillVersion(1L, "1.0.0", "owner-1");
+        setId(published, 10L);
+        published.setStatus(SkillVersionStatus.PUBLISHED);
+        published.setDownloadReady(true);
+        SkillFile file = new SkillFile(10L, "SKILL.md", 10L, "text/markdown", "hash", "key");
+
+        when(namespaceRepository.findBySlug("global")).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "demo")).thenReturn(List.of(skill));
+        when(skillVersionRepository.findById(10L)).thenReturn(Optional.of(published));
+        when(skillFileRepository.findByVersionId(10L)).thenReturn(List.of(file));
+
+        SkillQueryService.ResolvedVersionDTO resolved =
+                service.resolveVersion("global", "demo", null, "latest", null, null, Map.of());
+
+        assertEquals("1.0.0", resolved.version());
+        assertEquals(10L, resolved.versionId());
+    }
+
+    @Test
+    void anonymousDetailNeverIncludesOwnerPreview() throws Exception {
+        Namespace namespace = new Namespace("global", "Global", "owner-1");
+        setId(namespace, 1L);
+        Skill skill = new Skill(1L, "demo", "owner-1", SkillVisibility.PUBLIC);
+        setId(skill, 1L);
+        skill.setStatus(SkillStatus.ACTIVE);
+        skill.setLatestVersionId(11L);
+
+        SkillVersion published = new SkillVersion(1L, "1.0.0", "owner-1");
+        setId(published, 10L);
+        published.setStatus(SkillVersionStatus.PUBLISHED);
+        SkillVersion pending = new SkillVersion(1L, "1.1.0", "owner-1");
+        setId(pending, 11L);
+        pending.setStatus(SkillVersionStatus.PENDING_REVIEW);
+
+        when(namespaceRepository.findBySlug("global")).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "demo")).thenReturn(List.of(skill));
+        when(skillVersionRepository.findById(11L)).thenReturn(Optional.of(pending));
+        when(skillVersionRepository.findBySkillIdAndStatus(1L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of(published));
+        lenient().when(skillVersionRepository.findBySkillId(1L)).thenReturn(List.of(published, pending));
+
+        SkillQueryService.SkillDetailDTO detail = service.getSkillDetail("global", "demo", null, Map.of());
+
+        assertNull(detail.ownerPreviewVersion());
+        assertEquals("1.0.0", detail.headlineVersion().version());
+        assertEquals("PUBLISHED", detail.resolutionMode());
+        assertFalse(detail.canManageLifecycle());
     }
 
     private SkillVersion downloadableVersion(Long id, String name, String publishedAt) throws Exception {

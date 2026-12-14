@@ -172,26 +172,67 @@ class ClawHubCompatAppServiceTest {
     }
 
     @Test
-    void getSkill_derivesModerationVerdictFromVersionStatus() {
+    void getSkill_returnsNotFound_whenLatestPointerIsNotPublishedAndNoPublishedVersionExists() {
         Skill skill = mock(Skill.class);
         when(skill.getId()).thenReturn(1L);
         when(skill.getDisplayName()).thenReturn("Demo Skill");
         when(skill.getSummary()).thenReturn("A demo");
 
         SkillVersion version = mock(SkillVersion.class);
-        when(version.getVersion()).thenReturn("1.0.0");
-        when(version.getChangelog()).thenReturn("");
         when(version.getStatus()).thenReturn(SkillVersionStatus.SCAN_FAILED);
 
         Namespace namespace = mock(Namespace.class);
         when(compatSkillLookupService.resolveVisible("team-a", "my-skill", "user-1", Map.of()))
                 .thenReturn(new CompatSkillLookupService.CompatSkillContext(namespace, skill, Optional.of(version)));
+        when(compatSkillLookupService.findPublishedVersion(skill)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getSkill("team-a--my-skill", "user-1"))
+                .isInstanceOf(DomainNotFoundException.class);
+    }
+
+    @Test
+    void getSkill_reportsPublishedVersionWhenLatestPointerHoldsPendingVersion() {
+        Skill skill = mock(Skill.class);
+        when(skill.getId()).thenReturn(1L);
+        when(skill.getDisplayName()).thenReturn("Demo Skill");
+        when(skill.getSummary()).thenReturn("A demo");
+
+        SkillVersion pending = mock(SkillVersion.class);
+        when(pending.getStatus()).thenReturn(SkillVersionStatus.PENDING_REVIEW);
+        SkillVersion published = mock(SkillVersion.class);
+        when(published.getStatus()).thenReturn(SkillVersionStatus.PUBLISHED);
+        when(published.getVersion()).thenReturn("1.0.0");
+        when(published.getChangelog()).thenReturn("initial");
+
+        Namespace namespace = mock(Namespace.class);
+        when(compatSkillLookupService.resolveVisible("team-a", "my-skill", "user-1", Map.of()))
+                .thenReturn(new CompatSkillLookupService.CompatSkillContext(namespace, skill, Optional.of(pending)));
+        when(compatSkillLookupService.findPublishedVersion(skill)).thenReturn(Optional.of(published));
 
         ClawHubSkillResponse response = service.getSkill("team-a--my-skill", "user-1");
 
-        assertThat(response.moderation().verdict()).isEqualTo("blocked");
-        assertThat(response.moderation().isMalwareBlocked()).isTrue();
-        assertThat(response.moderation().reasonCodes()).containsExactly("scan_failed");
+        assertThat(response.latestVersion()).isNotNull();
+        assertThat(response.latestVersion().version()).isEqualTo("1.0.0");
+        assertThat(response.moderation().verdict()).isEqualTo("clean");
+    }
+
+    @Test
+    void getSkill_returnsNotFound_whenOnlyPendingVersionExists() {
+        Skill skill = mock(Skill.class);
+        when(skill.getId()).thenReturn(1L);
+        when(skill.getDisplayName()).thenReturn("Demo Skill");
+        when(skill.getSummary()).thenReturn("A demo");
+
+        SkillVersion pending = mock(SkillVersion.class);
+        when(pending.getStatus()).thenReturn(SkillVersionStatus.PENDING_REVIEW);
+
+        Namespace namespace = mock(Namespace.class);
+        when(compatSkillLookupService.resolveVisible("team-a", "my-skill", null, Map.of()))
+                .thenReturn(new CompatSkillLookupService.CompatSkillContext(namespace, skill, Optional.of(pending)));
+        when(compatSkillLookupService.findPublishedVersion(skill)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getSkill("team-a--my-skill", null, null))
+                .isInstanceOf(DomainNotFoundException.class);
     }
 
     @Test

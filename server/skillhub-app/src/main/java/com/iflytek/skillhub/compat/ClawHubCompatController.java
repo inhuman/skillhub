@@ -78,8 +78,10 @@ public class ClawHubCompatController {
     @RateLimit(category = "download", authenticated = 60, anonymous = 20)
     @GetMapping("/download/{canonicalSlug}")
     public ResponseEntity<Void> downloadByPath(@PathVariable String canonicalSlug,
-                                               @RequestParam(defaultValue = "latest") String version) {
-        return redirect(clawHubCompatAppService.downloadLocationByPath(canonicalSlug, version));
+                                               @RequestParam(defaultValue = "latest") String version,
+                                               @RequestAttribute(value = "userId", required = false) String userId,
+                                               @RequestAttribute(value = "userNsRoles", required = false) Map<Long, NamespaceRole> userNsRoles) {
+        return redirect(clawHubCompatAppService.downloadLocationByPath(canonicalSlug, version, userId, userNsRoles));
     }
 
     @RateLimit(category = "download", authenticated = 60, anonymous = 20)

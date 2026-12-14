@@ -164,7 +164,7 @@ class SkillDownloadServiceTest {
         when(namespaceRepository.findBySlug(namespaceSlug)).thenReturn(Optional.of(namespace));
         when(skillRepository.findByNamespaceIdAndSlug(1L, skillSlug)).thenReturn(List.of(skill));
 
-        DomainBadRequestException ex = assertThrows(DomainBadRequestException.class, () ->
+        var ex = assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () ->
                 service.downloadLatest(namespaceSlug, skillSlug, null, Map.of()));
 
         assertEquals("error.skill.notFound", ex.messageCode());
@@ -289,11 +289,11 @@ class SkillDownloadServiceTest {
         when(skillRepository.findByNamespaceIdAndSlug(1L, "private")).thenReturn(List.of(privateSkill));
         when(skillRepository.findByNamespaceIdAndSlug(1L, "unpublished")).thenReturn(List.of(unpublishedSkill));
 
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () ->
                 service.downloadLatest("global", "hidden", null, Map.of()));
         assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainForbiddenException.class, () ->
                 service.downloadLatest("global", "private", null, Map.of()));
-        assertThrows(DomainBadRequestException.class, () ->
+        assertThrows(com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException.class, () ->
                 service.downloadLatest("global", "unpublished", null, Map.of()));
         verify(skillRepository, never()).incrementDownloadCount(anyLong());
         verify(skillVersionStatsRepository, never()).incrementDownloadCount(anyLong(), anyLong());
@@ -632,6 +632,153 @@ class SkillDownloadServiceTest {
         verify(skillRepository, never()).incrementDownloadCount(anyLong());
         verify(skillVersionStatsRepository, never()).incrementDownloadCount(anyLong(), anyLong());
         verify(eventPublisher, never()).publishEvent(any(SkillDownloadedEvent.class));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SkillVersionStatus.class, names = {"PENDING_REVIEW", "SCANNING", "SCAN_FAILED", "YANKED"})
+    void anonymousLatestPointerToUnpublishedVersionIsDeniedWithoutContent(SkillVersionStatus status) throws Exception {
+        Namespace namespace = new Namespace("global", "Global", "owner-1");
+        setId(namespace, 1L);
+        Skill skill = new Skill(1L, "demo-skill", "owner-1", SkillVisibility.PUBLIC);
+        setId(skill, 1L);
+        skill.setStatus(SkillStatus.ACTIVE);
+        skill.setLatestVersionId(10L);
+
+        SkillVersion version = new SkillVersion(1L, "1.1.0", "owner-1");
+        setId(version, 10L);
+        version.setStatus(status);
+
+        when(namespaceRepository.findBySlug("global")).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "demo-skill")).thenReturn(List.of(skill));
+        when(visibilityChecker.canAccess(skill, null, Map.of(), java.util.Set.of())).thenReturn(true);
+        lenient().when(skillVersionRepository.findById(10L)).thenReturn(Optional.of(version));
+
+        var denied = assertThrows(DomainForbiddenException.class, () ->
+                service.downloadLatest("global", "demo-skill", null, Map.of()));
+
+        assertEquals("error.skill.access.denied", denied.messageCode());
+        verifyNoInteractions(objectStorageService);
+        verify(skillRepository, never()).incrementDownloadCount(anyLong());
+        verify(skillVersionStatsRepository, never()).incrementDownloadCount(anyLong(), anyLong());
+        verify(eventPublisher, never()).publishEvent(any(SkillDownloadedEvent.class));
+    }
+
+    @Test
+    void ownerMayPreviewLatestPointerToPendingVersion() throws Exception {
+        Namespace namespace = new Namespace("global", "Global", "owner-1");
+        setId(namespace, 1L);
+        Skill skill = new Skill(1L, "demo-skill", "owner-1", SkillVisibility.PUBLIC);
+        setId(skill, 1L);
+        skill.setDisplayName("Demo Skill");
+        skill.setStatus(SkillStatus.ACTIVE);
+        skill.setLatestVersionId(10L);
+
+        SkillVersion version = new SkillVersion(1L, "1.1.0", "owner-1");
+        setId(version, 10L);
+        version.setStatus(SkillVersionStatus.PENDING_REVIEW);
+
+        when(namespaceRepository.findBySlug("global")).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "demo-skill")).thenReturn(List.of(skill));
+        when(visibilityChecker.canAccess(skill, "owner-1", Map.of(), java.util.Set.of())).thenReturn(true);
+        when(visibilityChecker.canReadAsOwner(skill, "owner-1")).thenReturn(true);
+        when(skillVersionRepository.findById(10L)).thenReturn(Optional.of(version));
+        when(objectStorageService.exists("packages/1/10/bundle.zip")).thenReturn(false);
+        when(skillFileRepository.findByVersionId(10L)).thenReturn(List.of(
+                new SkillFile(10L, "SKILL.md", 4L, "text/markdown", "hash", "skills/1/10/SKILL.md")));
+        when(objectStorageService.exists("skills/1/10/SKILL.md")).thenReturn(true);
+        when(objectStorageService.getObject("skills/1/10/SKILL.md")).thenReturn(new ByteArrayInputStream("test".getBytes()));
+
+        SkillDownloadService.DownloadResult result = service.downloadLatest("global", "demo-skill", "owner-1", Map.of());
+
+        assertEquals("Demo Skill-1.1.0.zip", result.filename());
+        // Preview downloads of non-published versions never count as public downloads.
+        verify(skillRepository, never()).incrementDownloadCount(anyLong());
+        verify(skillVersionStatsRepository, never()).incrementDownloadCount(anyLong(), anyLong());
+        verify(eventPublisher, never()).publishEvent(any(SkillDownloadedEvent.class));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SkillVersionStatus.class, names = {"PENDING_REVIEW", "UPLOADED", "SCANNING", "SCAN_FAILED", "DRAFT", "REJECTED"})
+    void anonymousExplicitUnpublishedVersionIsDeniedWithoutContent(SkillVersionStatus status) throws Exception {
+        Namespace namespace = new Namespace("global", "Global", "owner-1");
+        setId(namespace, 1L);
+        Skill skill = new Skill(1L, "demo-skill", "owner-1", SkillVisibility.PUBLIC);
+        setId(skill, 1L);
+        skill.setStatus(SkillStatus.ACTIVE);
+        skill.setLatestVersionId(9L);
+
+        SkillVersion version = new SkillVersion(1L, "1.1.0", "owner-1");
+        setId(version, 10L);
+        version.setStatus(status);
+
+        when(namespaceRepository.findBySlug("global")).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "demo-skill")).thenReturn(List.of(skill));
+        when(visibilityChecker.canAccess(skill, null, Map.of(), java.util.Set.of())).thenReturn(true);
+        when(skillVersionRepository.findBySkillIdAndVersion(1L, "1.1.0")).thenReturn(Optional.of(version));
+
+        assertThrows(DomainForbiddenException.class, () ->
+                service.downloadVersion("global", "demo-skill", "1.1.0", null, Map.of()));
+        verifyNoInteractions(objectStorageService);
+        verify(skillRepository, never()).incrementDownloadCount(anyLong());
+        verify(skillVersionStatsRepository, never()).incrementDownloadCount(anyLong(), anyLong());
+        verify(eventPublisher, never()).publishEvent(any(SkillDownloadedEvent.class));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SkillVisibility.class, names = {"PRIVATE", "NAMESPACE_ONLY"})
+    void anonymousPublishedDownloadIsDeniedForNonPublicVisibility(SkillVisibility visibility) throws Exception {
+        Namespace namespace = new Namespace("team", "Team", "owner-1");
+        setId(namespace, 1L);
+        Skill skill = new Skill(1L, "demo-skill", "owner-1", visibility);
+        setId(skill, 1L);
+        skill.setStatus(SkillStatus.ACTIVE);
+        skill.setLatestVersionId(10L);
+
+        SkillVersion version = new SkillVersion(1L, "1.0.0", "owner-1");
+        setId(version, 10L);
+        version.setStatus(SkillVersionStatus.PUBLISHED);
+        version.setDownloadReady(true);
+
+        when(namespaceRepository.findBySlug("team")).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "demo-skill")).thenReturn(List.of(skill));
+
+        assertThrows(DomainForbiddenException.class, () ->
+                service.downloadLatest("team", "demo-skill", null, Map.of()));
+        verifyNoInteractions(objectStorageService);
+        verify(skillRepository, never()).incrementDownloadCount(anyLong());
+    }
+
+    @Test
+    void anonymousPublishedDownloadOfPublicSkillIsAllowedAndCounted() throws Exception {
+        Namespace namespace = new Namespace("global", "Global", "owner-1");
+        setId(namespace, 1L);
+        Skill skill = new Skill(1L, "demo-skill", "owner-1", SkillVisibility.PUBLIC);
+        setId(skill, 1L);
+        skill.setDisplayName("Demo Skill");
+        skill.setStatus(SkillStatus.ACTIVE);
+        skill.setLatestVersionId(10L);
+
+        SkillVersion version = new SkillVersion(1L, "1.0.0", "owner-1");
+        setId(version, 10L);
+        version.setStatus(SkillVersionStatus.PUBLISHED);
+        version.setDownloadReady(true);
+
+        when(namespaceRepository.findBySlug("global")).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "demo-skill")).thenReturn(List.of(skill));
+        when(visibilityChecker.canAccess(skill, null, Map.of(), java.util.Set.of())).thenReturn(true);
+        when(skillVersionRepository.findById(10L)).thenReturn(Optional.of(version));
+        when(objectStorageService.exists("packages/1/10/bundle.zip")).thenReturn(false);
+        when(skillFileRepository.findByVersionId(10L)).thenReturn(List.of(
+                new SkillFile(10L, "SKILL.md", 4L, "text/markdown", "hash", "skills/1/10/SKILL.md")));
+        when(objectStorageService.exists("skills/1/10/SKILL.md")).thenReturn(true);
+        when(objectStorageService.getObject("skills/1/10/SKILL.md")).thenReturn(new ByteArrayInputStream("test".getBytes()));
+
+        SkillDownloadService.DownloadResult result = service.downloadLatest("global", "demo-skill", null, Map.of());
+
+        assertEquals("Demo Skill-1.0.0.zip", result.filename());
+        verify(skillRepository).incrementDownloadCount(1L);
+        verify(skillVersionStatsRepository).incrementDownloadCount(10L, 1L);
+        verify(eventPublisher).publishEvent(any(SkillDownloadedEvent.class));
     }
 
     /** A service whose owner-based reads consult real TEAM membership; the owner here has left. */

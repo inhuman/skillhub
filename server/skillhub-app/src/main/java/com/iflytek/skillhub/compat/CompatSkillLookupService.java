@@ -6,9 +6,11 @@ import com.iflytek.skillhub.domain.namespace.NamespaceRepository;
 import com.iflytek.skillhub.domain.namespace.NamespaceType;
 import com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException;
 import com.iflytek.skillhub.domain.skill.Skill;
+import com.iflytek.skillhub.domain.skill.SkillInstallability;
 import com.iflytek.skillhub.domain.skill.SkillRepository;
 import com.iflytek.skillhub.domain.skill.SkillVersion;
 import com.iflytek.skillhub.domain.skill.SkillVersionRepository;
+import com.iflytek.skillhub.domain.skill.SkillVersionStatus;
 import com.iflytek.skillhub.domain.skill.SkillVisibility;
 import com.iflytek.skillhub.domain.skill.VisibilityChecker;
 import com.iflytek.skillhub.domain.skill.service.SkillSlugResolutionService;
@@ -111,6 +113,63 @@ public class CompatSkillLookupService {
             return Optional.empty();
         }
         return skillVersionRepository.findById(skill.getLatestVersionId());
+    }
+
+    /**
+     * Returns the newest PUBLISHED version of a skill, ignoring an unpublished pointer that may
+     * temporarily sit in {@code latestVersionId}. Public compat reads must never surface a
+     * draft, pending, rejected, scanning, or yanked version.
+     */
+    public Optional<SkillVersion> findPublishedVersion(Skill skill) {
+        if (skill == null || skill.getId() == null) {
+            return Optional.empty();
+        }
+        if (skill.getLatestVersionId() != null) {
+            Optional<SkillVersion> pointed = skillVersionRepository.findById(skill.getLatestVersionId());
+            if (pointed.isPresent() && pointed.get().getStatus() == SkillVersionStatus.PUBLISHED) {
+                return pointed;
+            }
+        }
+        return skillVersionRepository.findBySkillIdAndStatus(skill.getId(), SkillVersionStatus.PUBLISHED)
+                .stream()
+                .max(Comparator
+                        .comparing(SkillVersion::getPublishedAt, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(SkillVersion::getCreatedAt, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(SkillVersion::getId, Comparator.nullsFirst(Comparator.naturalOrder())));
+    }
+
+    /**
+     * Resolves a compat download target and proves that it is a published, installable version
+     * visible to the caller. Legacy compatibility clients must not learn about unpublished
+     * versions through a redirect: an unknown slug, an inaccessible skill, and an unpublished
+     * version all fail with the same not-found result.
+     */
+    public SkillVersion resolveDownloadableVersion(String namespaceSlug,
+                                                   String skillSlug,
+                                                   String version,
+                                                   String currentUserId,
+                                                   Map<Long, NamespaceRole> userNsRoles) {
+        CompatSkillContext context = resolveVisible(namespaceSlug, skillSlug, currentUserId, userNsRoles);
+        return requireDownloadablePublishedVersion(context.skill(), version);
+    }
+
+    public SkillVersion requireDownloadablePublishedVersion(Skill skill, String version) {
+        if (skill == null) {
+            throw new DomainNotFoundException("error.skill.notFound", "unknown");
+        }
+        if (version == null || version.isBlank() || "latest".equalsIgnoreCase(version)) {
+            SkillVersion published = findPublishedVersion(skill).orElse(null);
+            if (!SkillInstallability.isInstallableVersion(published)) {
+                throw new DomainNotFoundException("error.skill.notFound", skill.getSlug());
+            }
+            return published;
+        }
+        SkillVersion exact = findVersion(skill.getId(), version).orElse(null);
+        if (exact == null || exact.getStatus() != SkillVersionStatus.PUBLISHED
+                || !SkillInstallability.isInstallableVersion(exact)) {
+            throw new DomainNotFoundException("error.skill.notFound", skill.getSlug());
+        }
+        return exact;
     }
 
     private static int legacySlugCandidateScore(Skill skill, Map<Long, Namespace> namespacesById) {
