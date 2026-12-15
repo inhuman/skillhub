@@ -91,6 +91,12 @@ vi.mock('@/features/review/designated-reviewers-section', () => ({
   ),
 }))
 
+vi.mock('@/features/review/self-reviewer-section', () => ({
+  SelfReviewerSection: ({ skillId, userId }: { skillId: number; userId?: string }) => (
+    <div data-testid="self-reviewer">self-reviewer-for-{skillId}:{userId}</div>
+  ),
+}))
+
 vi.mock('@/features/security-audit/security-audit-summary', () => ({
   SecurityAuditSummary: ({ versionId, versionStatus }: { versionId: number; versionStatus?: string }) => (
     <div data-testid="security-audit-summary">audit:{versionId}:{versionStatus}</div>
@@ -1236,6 +1242,23 @@ describe('SkillDetailPage', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(toastMocks.error).not.toHaveBeenCalled()
+  })
+
+  it('shows the self-reviewer entry point to the responsible owner and hides it for other users', () => {
+    hasRoleMock.mockImplementation((role: string) => role === 'USER')
+    authState = { user: { userId: 'owner-1', platformRoles: ['USER'] }, hasRole: hasRoleMock }
+    const owner = render(<SkillDetailPage />)
+    expect(screen.getByTestId('self-reviewer').textContent).toBe('self-reviewer-for-1:owner-1')
+    owner.unmount()
+
+    authState = { user: { userId: 'someone-else', platformRoles: ['USER'] }, hasRole: hasRoleMock }
+    const stranger = render(<SkillDetailPage />)
+    expect(screen.queryByTestId('self-reviewer')).toBeNull()
+    stranger.unmount()
+
+    authState = { user: null, hasRole: hasRoleMock }
+    render(<SkillDetailPage />)
+    expect(screen.queryByTestId('self-reviewer')).toBeNull()
   })
 
   it('shows the reviewers entry point only to reviewer managers and super admins', () => {

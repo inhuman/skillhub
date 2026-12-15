@@ -179,6 +179,10 @@ public class RouteSecurityPolicyRegistry {
             RouteAuthorizationPolicy.authenticated(HttpMethod.GET, "/api/web/suite-bundles/operations/*"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.POST, "/api/web/suite-bundles/operations/*/cancel"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.POST, "/api/web/suite-bundles/operations/*/retry"),
+            RouteAuthorizationPolicy.authenticated(HttpMethod.POST, "/api/v1/skills/id/*/reviewers/self"),
+            RouteAuthorizationPolicy.authenticated(HttpMethod.DELETE, "/api/v1/skills/id/*/reviewers/self"),
+            RouteAuthorizationPolicy.authenticated(HttpMethod.POST, "/api/web/skills/id/*/reviewers/self"),
+            RouteAuthorizationPolicy.authenticated(HttpMethod.DELETE, "/api/web/skills/id/*/reviewers/self"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.DELETE, "/api/v1/skills/id/*"),
             RouteAuthorizationPolicy.roles(HttpMethod.DELETE, "/api/v1/skills/*/*", "SUPER_ADMIN"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.DELETE, "/api/web/skills/id/*"),
@@ -382,6 +386,10 @@ public class RouteSecurityPolicyRegistry {
             "POST /api/web/suites/reviews/*/reject",
             "DELETE /api/web/skills/id/*",
             "DELETE /api/web/skills/*/*",
+            "POST /api/v1/skills/id/*/reviewers/self",
+            "DELETE /api/v1/skills/id/*/reviewers/self",
+            "POST /api/web/skills/id/*/reviewers/self",
+            "DELETE /api/web/skills/id/*/reviewers/self",
             "PUT /api/v1/namespaces/*/members/*/team-auto-publication",
             "PUT /api/web/namespaces/*/members/*/team-auto-publication"
     );

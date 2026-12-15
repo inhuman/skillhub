@@ -145,6 +145,18 @@ class PackageContractFixtureTest {
         for (String field : List.of("userId", "displayName", "assignedBy", "assignedAt")) {
             assertTrue(reviewer.has(field), "review assignment reviewer is missing " + field);
         }
+
+        // Self-assignment uses the same envelope and the same caller-seat fields as the admin list.
+        JsonNode self = objectMapper.readTree(dir.resolve("review-self-assignment.json").toFile())
+                .at("/response/body/data");
+        assertEquals(assignment.get("skillId").asInt(), self.get("skillId").asInt());
+        JsonNode selfReviewer = self.get("reviewers").get(0);
+        for (String field : List.of("userId", "displayName", "assignedBy", "assignedAt")) {
+            assertTrue(selfReviewer.has(field), "self assignment reviewer is missing " + field);
+        }
+        assertEquals("alice", selfReviewer.get("userId").asText());
+        assertEquals("alice", selfReviewer.get("assignedBy").asText(),
+                "self assignment records the caller as the assigner");
     }
 
     @Test
@@ -199,6 +211,8 @@ class PackageContractFixtureTest {
                 "/api/v1/reviews/{id}/reject",
                 "/api/v1/admin/review-templates/{skillId}/reviewers",
                 "/api/v1/admin/review-templates/{skillId}/reviewers/{userId}",
+                "/api/v1/skills/id/{skillId}/reviewers/self",
+                "/api/web/skills/id/{skillId}/reviewers/self",
                 "/api/v1/download/{canonicalSlug}",
                 "/api/v1/resolve/{canonicalSlug}",
                 "/api/v1/skills/{canonicalSlug}")) {

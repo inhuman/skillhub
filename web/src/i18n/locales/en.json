@@ -4384,6 +4384,18 @@
       "revokeFailed": "Could not revoke the reviewer.",
       "userRequired": "Enter a user ID to assign.",
       "alreadyAssigned": "This user is already a designated reviewer."
+    },
+    "selfReviewer": {
+      "title": "Review this skill yourself",
+      "description": "Become the designated reviewer of your own skill template, or stop reviewing it. Only the responsible user of the skill can do this; reviewer managers and platform administrators manage the full list from the Reviewers panel.",
+      "assign": "Assign myself as reviewer",
+      "assigning": "Assigning…",
+      "assignSuccess": "You are now a designated reviewer of this skill.",
+      "assignFailed": "Could not assign yourself as reviewer.",
+      "revoke": "Stop reviewing this skill",
+      "revoking": "Revoking…",
+      "revokeSuccess": "You are no longer a designated reviewer of this skill.",
+      "revokeFailed": "Could not revoke your reviewer seat."
     }
   },
   "token": {

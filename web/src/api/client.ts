@@ -2576,6 +2576,29 @@ export const reviewApi = {
     }
     throw new ApiError(message, response.status)
   },
+
+  async selfAssignReviewer(skillId: number): Promise<ReviewTemplateReviewers> {
+    return fetchJson<ReviewTemplateReviewers>(
+      `${WEB_API_PREFIX}/skills/id/${encodeURIComponent(skillId)}/reviewers/self`,
+      {
+        method: 'POST',
+        headers: getCsrfHeaders({
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify({}),
+      },
+    )
+  },
+
+  async selfRevokeReviewer(skillId: number): Promise<ReviewTemplateReviewers> {
+    return fetchJson<ReviewTemplateReviewers>(
+      `${WEB_API_PREFIX}/skills/id/${encodeURIComponent(skillId)}/reviewers/self`,
+      {
+        method: 'DELETE',
+        headers: getCsrfHeaders(),
+      },
+    )
+  },
 }
 
 export const promotionApi = {

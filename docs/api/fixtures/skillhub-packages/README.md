@@ -23,10 +23,11 @@ the actual server DTOs (`SkillSummaryResponse`, `SkillDetailResponse`,
 | `proposal-response.json` | positive | Edit proposal response: publish response shape with `status: PENDING_REVIEW`; published/latest unchanged. |
 | `review-task.json` | positive | Review queue item shape for an assigned reviewer session. |
 | `review-assignment.json` | positive | Admin reviewer assignment `GET`/`POST`/`DELETE` and response `{skillId, reviewers:[{userId, displayName, assignedBy, assignedAt}]}`. |
+| `review-self-assignment.json` | positive | Owner self-assignment `POST`/`DELETE` on `/api/web` and `/api/v1` `skills/id/{skillId}/reviewers/self`; same `ReviewAssignmentEnvelope`, caller's own seat only. |
 | `review-approve.json` | positive | Reviewer approval (`comment` optional) publishes a new version and moves `latest`. |
 | `review-reject.json` | positive + negative variant | Reviewer rejection requires `comment`; rejection does not move published/latest. |
 | `error-unpublished.json` | **negative** | Anonymous access to non-published versions: 403 no content (latest pointer / explicit download), 400 not published (resolve), 404 no published version (detail / compat download). |
-| `error-anonymous-write.json` | **negative** | Anonymous writes: 401 at the security layer; token missing `skill:submit`: 403 `error.apiToken.scope.missing`; review/admin routes session-only and refused for every token scope. |
+| `error-anonymous-write.json` | **negative** | Anonymous writes: 401 at the security layer; token missing `skill:submit`: 403 `error.apiToken.scope.missing`; review, self-assignment and admin reviewer-assignment routes session-only and refused for every token scope (`error.apiToken.endpoint.unsupported`); self-assignment non-owner and naming another user: 403. |
 
 ## Field notes
 
@@ -44,3 +45,6 @@ the actual server DTOs (`SkillSummaryResponse`, `SkillDetailResponse`,
   field exists in this contract version).
 - Error bodies use `{code,msg,data:null,timestamp,requestId}`; token-scope
   errors add `errorCode` and `errorArgs`.
+- Self-assignment (`review-self-assignment.json`) shares
+  `ReviewAssignmentEnvelope` with the admin routes and is session-only; the
+  spirit of «Назначить себя ревьювером» is one API/UI contract.

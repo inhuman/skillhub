@@ -447,7 +447,9 @@ The `/api/web/reviews/...` routes are equivalent.
   comparison against the published base version (for an assigned reviewer
   without any namespace role as well).
 
-### 4.5 Reviewer assignment (admin session only, `SUPER_ADMIN`)
+### 4.5 Reviewer assignment (session only)
+
+Admin routes (`SUPER_ADMIN` and `REVIEWER_MANAGER` browser sessions):
 
 ```
 GET    /api/v1/admin/review-templates/{skillId}/reviewers
@@ -455,13 +457,37 @@ POST   /api/v1/admin/review-templates/{skillId}/reviewers      body: { "userId":
 DELETE /api/v1/admin/review-templates/{skillId}/reviewers/{userId}
 ```
 
-- Auth: platform admin (`SUPER_ADMIN`) browser session. **Not** available via
-  client API tokens (not even a token with `skill:manage`/`token:manage`):
-  these routes live under the session-only `/api/v1/admin/**` surface.
-- `GET` response `200`, `data`:
+Self-service routes for the responsible user (`isResponsiblePublisher`) of the template:
+
+```
+POST   /api/web/skills/id/{skillId}/reviewers/self             body: {} or { "userId": "<self>" }
+DELETE /api/web/skills/id/{skillId}/reviewers/self
+POST   /api/v1/skills/id/{skillId}/reviewers/self              body: {} or { "userId": "<self>" }
+DELETE /api/v1/skills/id/{skillId}/reviewers/self
+```
+
+- Auth: browser session only. **Not** available via client API tokens (not even
+  a token with `skill:manage`/`token:manage`): the admin routes live under the
+  session-only `/api/v1/admin/**` surface and the self routes are declared in
+  `SESSION_ONLY_ROUTES`, refused with `error.apiToken.endpoint.unsupported` for
+  every token scope. Review/manage authority is never minted into a client
+  token.
+- Admin `GET` response `200`, `data`:
   `{ "skillId": 42, "reviewers": [ { "userId": "alice", "displayName": "Alice", "assignedBy": "carol", "assignedAt": "2026-01-01T00:00:00Z" } ] }`.
-- `POST` adds (or keeps) the reviewer and returns the same shape;
+- Admin `POST` adds (or keeps) the reviewer and returns the same shape;
   `DELETE` removes the reviewer and returns the same shape.
+- Self `POST` assigns the caller as reviewer and `DELETE` revokes the caller;
+  the response has the same `ReviewAssignmentEnvelope` shape and only reports
+  the caller's own seat. Naming any user other than the caller, or calling as
+  a user who is not responsible for the skill, answers `403`. Reviewer managers
+  and platform administrators keep using the admin routes unchanged.
+- The self route mirrors the UI entry point «Назначить себя ревьювером» on the
+  skill page; the same web fixture is used for browser and API scenarios.
+- Revoking the last active reviewer runs the revoke-triggered system
+  auto-publication of the newest pending submission on the current published
+  base (`ReviewDecisionMethod.SYSTEM_AUTOMATIC`, audit
+  `REVIEWER_REVOKED_AUTOPUBLISH`); a concurrent assign under the skill lock
+  wins and prevents it.
 - The list is per template (`skillId`) and applies to the first and every
   subsequent version of that template.
 

@@ -785,6 +785,125 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/skills/id/{skillId}/reviewers/self:
+    post:
+      tags: [Reviewer Assignment]
+      summary: Assign the responsible user as reviewer of their own template
+      operationId: selfAssignReviewer
+      description: >-
+        Browser-session surface for the responsible user of the template only. The caller
+        assigns their own reviewer seat; naming any other user is refused with 403. Session-only:
+        never reachable with client API tokens at any scope (review/manage authority is never
+        minted into a client token). Reviewer managers and platform administrators keep the admin
+        routes under /api/v1/admin/review-templates/{skillId}/reviewers. The /api/web prefix is
+        equivalent.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SkillId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: {type: string, example: alice}
+      responses:
+        '200':
+          description: Reviewer assignment for the caller's own seat
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewAssignmentEnvelope'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Reviewer Assignment]
+      summary: Revoke the responsible user's own reviewer seat
+      operationId: selfRevokeReviewer
+      description: >-
+        Browser-session surface for the responsible user only. Naming another user is refused
+        with 403. Revoking the last active reviewer runs the revoke-triggered system
+        auto-publication of the newest pending submission on the current published base.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SkillId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: {type: string, example: alice}
+      responses:
+        '200':
+          description: Reviewer assignment after revoking the caller's own seat
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewAssignmentEnvelope'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/web/skills/id/{skillId}/reviewers/self:
+    post:
+      tags: [Reviewer Assignment]
+      summary: Assign the responsible user as reviewer of their own template (web prefix)
+      operationId: webSelfAssignReviewer
+      description: >-
+        Web-prefix alias of POST /api/v1/skills/id/{skillId}/reviewers/self. Session-only and
+        refused for every client API token scope.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SkillId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: {type: string, example: alice}
+      responses:
+        '200':
+          description: Reviewer assignment for the caller's own seat
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewAssignmentEnvelope'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Reviewer Assignment]
+      summary: Revoke the responsible user's own reviewer seat (web prefix)
+      operationId: webSelfRevokeReviewer
+      description: >-
+        Web-prefix alias of DELETE /api/v1/skills/id/{skillId}/reviewers/self. Session-only and
+        refused for every client API token scope.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SkillId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: {type: string, example: alice}
+      responses:
+        '200':
+          description: Reviewer assignment after revoking the caller's own seat
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewAssignmentEnvelope'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/admin/review-templates/{skillId}/reviewers/{userId}:
     delete:
       tags: [Reviewer Assignment]
