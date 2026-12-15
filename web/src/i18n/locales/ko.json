@@ -2857,6 +2857,7 @@
     "selectRole": "역할 선택",
     "roleUser": "사용자",
     "roleReviewer": "검토자",
+    "roleReviewerManager": "검토 관리자",
     "roleUserAdmin": "사용자 관리자",
     "roleAuditor": "감사자",
     "roleSuperAdmin": "최고 관리자",

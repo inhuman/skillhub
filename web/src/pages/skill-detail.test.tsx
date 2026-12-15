@@ -85,6 +85,12 @@ vi.mock('@/features/report/use-skill-reports', () => ({
   useSubmitSkillReport: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 
+vi.mock('@/features/review/designated-reviewers-section', () => ({
+  DesignatedReviewersSection: ({ skillId }: { skillId: number }) => (
+    <div data-testid="designated-reviewers">reviewers-for-{skillId}</div>
+  ),
+}))
+
 vi.mock('@/features/security-audit/security-audit-summary', () => ({
   SecurityAuditSummary: ({ versionId, versionStatus }: { versionId: number; versionStatus?: string }) => (
     <div data-testid="security-audit-summary">audit:{versionId}:{versionStatus}</div>
@@ -1230,5 +1236,24 @@ describe('SkillDetailPage', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(toastMocks.error).not.toHaveBeenCalled()
+  })
+
+  it('shows the reviewers entry point only to reviewer managers and super admins', () => {
+    hasRoleMock.mockImplementation((role: string) => role === 'USER')
+    authState = { user: { userId: 'owner-1', platformRoles: ['USER'] }, hasRole: hasRoleMock }
+    const regular = render(<SkillDetailPage />)
+    expect(screen.queryByTestId('designated-reviewers')).toBeNull()
+    regular.unmount()
+
+    hasRoleMock.mockImplementation((role: string) => role === 'REVIEWER_MANAGER')
+    authState = { user: { userId: 'manager-1', platformRoles: ['REVIEWER_MANAGER'] }, hasRole: hasRoleMock }
+    const manager = render(<SkillDetailPage />)
+    expect(screen.getByTestId('designated-reviewers').textContent).toBe('reviewers-for-1')
+    manager.unmount()
+
+    hasRoleMock.mockImplementation((role: string) => role === 'SUPER_ADMIN')
+    authState = { user: { userId: 'admin-1', platformRoles: ['SUPER_ADMIN'] }, hasRole: hasRoleMock }
+    render(<SkillDetailPage />)
+    expect(screen.getByTestId('designated-reviewers').textContent).toBe('reviewers-for-1')
   })
 })

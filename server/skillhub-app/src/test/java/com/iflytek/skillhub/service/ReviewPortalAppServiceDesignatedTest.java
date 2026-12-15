@@ -137,6 +137,37 @@ class ReviewPortalAppServiceDesignatedTest {
     }
 
     @Test
+    void reviewerManagerGetsReadOnlyOversightOfScopesQueueAndDetail() {
+        when(rbacService.getUserRoleCodes("manager")).thenReturn(Set.of("REVIEWER_MANAGER"));
+        Namespace team = new Namespace("team", "Team", "owner");
+        team.setType(com.iflytek.skillhub.domain.namespace.NamespaceType.TEAM);
+        Namespace global = new Namespace("global", "Global", "owner");
+        global.setType(com.iflytek.skillhub.domain.namespace.NamespaceType.GLOBAL);
+        setId(global, NAMESPACE_ID);
+        when(namespaceRepository.findAll()).thenReturn(List.of(team, global));
+
+        assertThatSlugs(service.listReviewScopes("manager", Map.of()), "global", "team");
+
+        when(reviewQueueQueryRepository.list(any(), eq(true), eq(Set.of()), any()))
+                .thenReturn(org.springframework.data.domain.Page.empty());
+        when(governanceQueryRepository.getReviewTaskResponses(List.of())).thenReturn(List.of());
+        service.listReviewQueue("PENDING", null, "", null, null, null, 0, 20, "DESC", "manager", Map.of());
+
+        ReviewTask task = new ReviewTask(101L, SKILL_ID, NAMESPACE_ID, "1.1.0", "author");
+        setId(task, 91L);
+        ReviewTaskResponse response = new ReviewTaskResponse(91L, 101L, "global", "template", "1.1.0",
+                "PENDING", "author", "Author", null, null, null, null, null,
+                "SKILL_VERSION", SKILL_ID, 101L, "template");
+        when(reviewTaskRepository.findById(91L)).thenReturn(Optional.of(task));
+        when(namespaceRepository.findById(NAMESPACE_ID)).thenReturn(Optional.of(global));
+        when(reviewService.canViewReview(eq(task), eq("manager"), any(), any(), any())).thenReturn(true);
+        when(reviewService.canReview(eq(task), eq("manager"), any(), any(), any())).thenReturn(false);
+        when(governanceQueryRepository.getReviewTaskResponse(task)).thenReturn(response);
+
+        assertFalse(service.getReviewDetail(91L, "manager", Map.of()).canReview());
+    }
+
+    @Test
     void platformAdminCanStillManageScopesAndSeeAllNamespaces() {
         when(rbacService.getUserRoleCodes("platform-admin")).thenReturn(Set.of("SKILL_ADMIN"));
         Namespace team = new Namespace("team", "Team", "owner");

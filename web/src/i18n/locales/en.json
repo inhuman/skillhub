@@ -2872,6 +2872,7 @@
     "selectRole": "Select role",
     "roleUser": "User",
     "roleReviewer": "Reviewer",
+    "roleReviewerManager": "Reviewer Manager",
     "roleUserAdmin": "User Admin",
     "roleAuditor": "Auditor",
     "roleSuperAdmin": "Super Admin",

@@ -86,6 +86,12 @@ describe('AdminUsersPage', () => {
     expect(html).toContain('adminUsers.empty')
   })
 
+  it('offers the reviewer manager role in the role picker', () => {
+    useAdminUsersMock.mockReturnValue({ data: { items: [], total: 0, page: 0, size: 20 }, isLoading: false })
+    const html = renderToStaticMarkup(<AdminUsersPage />)
+    expect(html).toContain('adminUsers.roleReviewerManager')
+  })
+
   it('renders the page title and search UI', () => {
     useAdminUsersMock.mockReturnValue({
       data: null,

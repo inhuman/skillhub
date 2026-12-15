@@ -2937,6 +2937,7 @@
     "selectRole": "Выберите роль",
     "roleUser": "Пользователь",
     "roleReviewer": "Ревьюер",
+    "roleReviewerManager": "Менеджер ревьюеров",
     "roleUserAdmin": "Администратор пользователей",
     "roleAuditor": "Аудитор",
     "roleSuperAdmin": "Суперадминистратор",

@@ -2867,6 +2867,7 @@
     "selectRole": "选择角色",
     "roleUser": "普通用户",
     "roleReviewer": "审核员",
+    "roleReviewerManager": "评审管理员",
     "roleUserAdmin": "用户管理员",
     "roleAuditor": "审计员",
     "roleSuperAdmin": "超级管理员",

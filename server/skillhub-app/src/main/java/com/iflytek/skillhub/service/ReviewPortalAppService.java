@@ -517,7 +517,8 @@ public class ReviewPortalAppService {
 
     private boolean hasPlatformReviewRole(Set<String> platformRoles) {
         return platformRoles.contains("SKILL_ADMIN")
-                || platformRoles.contains("SUPER_ADMIN");
+                || platformRoles.contains("SUPER_ADMIN")
+                || platformRoles.contains("REVIEWER_MANAGER");
     }
 
     private Map<Long, NamespaceRole> normalizeRoles(Map<Long, NamespaceRole> userNsRoles) {

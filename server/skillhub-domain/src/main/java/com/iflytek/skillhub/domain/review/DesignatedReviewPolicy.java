@@ -31,6 +31,7 @@ import org.springframework.stereotype.Component;
 public class DesignatedReviewPolicy {
 
     public static final String ADMIN_ROLE = "SUPER_ADMIN";
+    public static final String REVIEWER_MANAGER_ROLE = "REVIEWER_MANAGER";
     public static final String OVERSIGHT_ROLE = "SKILL_ADMIN";
 
     private final SkillReviewerAssignmentRepository assignments;
@@ -61,19 +62,27 @@ public class DesignatedReviewPolicy {
         return enabled;
     }
 
-    /** Only the platform administrator may assign or revoke designated reviewers. */
+    /** Only the platform administrator may manage accounts and platform settings. */
     public boolean isAdmin(Set<String> platformRoles) {
         return platformRoles != null && platformRoles.contains(ADMIN_ROLE);
+    }
+
+    /** Reviewer managers manage the designated reviewer lists without user-management authority. */
+    public boolean isReviewerManager(Set<String> platformRoles) {
+        return platformRoles != null && platformRoles.contains(REVIEWER_MANAGER_ROLE);
     }
 
     /** Platform review administrators may read every review task for oversight, but not decide it. */
     public boolean isOversight(Set<String> platformRoles) {
         return platformRoles != null
-                && (platformRoles.contains(ADMIN_ROLE) || platformRoles.contains(OVERSIGHT_ROLE));
+                && (platformRoles.contains(ADMIN_ROLE)
+                || platformRoles.contains(OVERSIGHT_ROLE)
+                || platformRoles.contains(REVIEWER_MANAGER_ROLE));
     }
 
+    /** Both the platform administrator and a reviewer manager may assign or revoke reviewers. */
     public void assertCanManageReviewers(Set<String> platformRoles) {
-        if (!isAdmin(platformRoles)) {
+        if (!isAdmin(platformRoles) && !isReviewerManager(platformRoles)) {
             throw new DomainForbiddenException("review.reviewer.adminOnly");
         }
     }

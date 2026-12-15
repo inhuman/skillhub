@@ -22,12 +22,14 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Platform-administrator control over the designated reviewers of one template (Skill).
  *
- * <p>These are browser-session routes: {@code /api/v1/admin/**} is deliberately unreachable with
- * ordinary client API tokens, so review/manage authority is never minted into a client token.</p>
+ * <p>Both the platform administrator and the reviewer manager role may manage the list; neither
+ * role grants approval without an active reviewer assignment. These are browser-session routes:
+ * {@code /api/v1/admin/**} is deliberately unreachable with ordinary client API tokens, so
+ * review/manage authority is never minted into a client token.</p>
  */
 @RestController
 @RequestMapping("/api/v1/admin/review-templates")
-@PreAuthorize("hasRole('SUPER_ADMIN')")
+@PreAuthorize("hasAnyRole('SUPER_ADMIN', 'REVIEWER_MANAGER')")
 public class AdminReviewTemplateController extends BaseApiController {
 
     private final ReviewerAssignmentAppService reviewerAssignments;

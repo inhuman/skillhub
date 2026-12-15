@@ -56,7 +56,8 @@ function ReviewDetailScreen({
 
   const { data: review, isLoading } = useReviewDetail(taskId)
   const isSuiteReview = review?.subjectType === 'SUITE_VERSION'
-  const canManageDesignatedReviewers = review?.subjectType === 'SKILL_VERSION' && hasRole('SUPER_ADMIN')
+  const canManageDesignatedReviewers = review?.subjectType === 'SKILL_VERSION'
+    && (hasRole('SUPER_ADMIN') || hasRole('REVIEWER_MANAGER'))
   const isMetadataReview = review?.subjectType === 'SKILL_METADATA' && !review.requestedVisibility
   const isGithubSyncReview = review?.originType === 'GITHUB_SYNC'
   const returnTo = backTo

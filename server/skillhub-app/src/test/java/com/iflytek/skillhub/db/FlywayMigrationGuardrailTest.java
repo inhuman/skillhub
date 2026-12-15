@@ -102,6 +102,20 @@ class FlywayMigrationGuardrailTest {
         assertThat(migration).contains("bad_namespace.slug <> 'global'");
     }
 
+    @Test
+    void reviewerManagerRoleMigrationGrantsReviewerManagementWithoutReviewApproval() throws IOException {
+        String migration = Files.readString(migrationPath("V147__reviewer_manager_role.sql"));
+
+        assertThat(migration).contains("INSERT INTO role");
+        assertThat(migration).contains("REVIEWER_MANAGER");
+        assertThat(migration).contains("INSERT INTO role_permission");
+        assertThat(migration).contains("'reviewer:manage'");
+        assertThat(migration).contains("'review:read'");
+        assertThat(migration).doesNotContain("review:approve");
+        assertThat(migration).doesNotContain("user:manage");
+        assertThat(migration).doesNotContain("audit:read");
+    }
+
     private List<Path> migrationFiles() throws IOException {
         Path mainSources = repoRoot().resolve("server/skillhub-app/src/main");
         List<Path> files = new ArrayList<>();
