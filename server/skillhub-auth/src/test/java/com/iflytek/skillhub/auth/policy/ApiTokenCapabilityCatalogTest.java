@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ApiTokenCapabilityCatalogTest {
@@ -41,6 +42,21 @@ class ApiTokenCapabilityCatalogTest {
     }
 
     @Test
+    void selfAssignmentRoutesHaveNoTokenPolicySoEveryScopeIsUnsupported() {
+        Set<String> everyScope = Set.of("skill:read", "skill:submit", "skill:publish-private", "skill:manage",
+                "skill:delete", "token:manage", "suite:legacy-write");
+        for (String prefix : List.of("/api/v1", "/api/web")) {
+            for (String method : List.of("POST", "DELETE")) {
+                String route = prefix + "/skills/id/42/reviewers/self";
+                var decision = scopes.authorize(method, route, everyScope);
+                assertFalse(decision.allowed(), method + " " + route);
+                assertNull(decision.requiredScope(),
+                        "self route must be unsupported rather than mint a client scope: " + route);
+            }
+        }
+    }
+
+    @Test
     void everyPolicyHasAnExplicitD2ClassificationAndDeleteRequirementsAreUnchanged() throws Exception {
         Map<String, Policy> baseline = baseline().stream().collect(Collectors.toMap(Policy::key, Function.identity()));
         Set<String> additions = additions();
@@ -51,7 +67,7 @@ class ApiTokenCapabilityCatalogTest {
             Policy original = baseline.get(key);
             if (original == null) {
                 assertTrue(additions.contains(key), "Unclassified new policy: " + key);
-                assertEquals(ACCOUNT_ROUTES.getOrDefault(key, "skill:read"), policy.requiredScope(), key);
+                assertEquals(ADDITION_SCOPES.get(key), policy.requiredScope(), key);
             } else {
                 String expected = "skill:publish".equals(original.scope())
                         ? replacement(original) : original.scope();
@@ -105,10 +121,13 @@ class ApiTokenCapabilityCatalogTest {
                 boolean before = oldAllowed(baseline, parts[0], path, stored);
                 boolean after = scopes.authorize(parts[0], path, stored).allowed();
                 if (additions().stream().anyMatch(key -> matchesRequest(key, parts[0], path))) {
-                    String required = ACCOUNT_ROUTES.entrySet().stream()
+                    String required = ADDITION_SCOPES.entrySet().stream()
                             .filter(entry -> matchesRequest(entry.getKey(), parts[0], path))
-                            .map(Map.Entry::getValue).findFirst().orElse("skill:read");
-                    assertEquals(stored.contains(required), after, request + " " + stored);
+                            .map(Map.Entry::getValue).findFirst().orElseThrow();
+                    // A stored legacy capability grants its expanded successor, e.g. skill:publish
+                    // expands to skill:submit; classify additions against effective capabilities.
+                    Set<String> effective = scopes.expandScopes(stored);
+                    assertEquals(effective.contains(required), after, request + " " + stored);
                 } else {
                     assertEquals(before, after, request + " " + stored);
                 }
@@ -154,27 +173,37 @@ class ApiTokenCapabilityCatalogTest {
         return "skill:submit";
     }
 
-    private static final Map<String, String> ACCOUNT_ROUTES = Map.of(
-            "GET /api/v1/me/skills", "skill:read",
-            "GET /api/v1/namespaces/*/members", "namespace:read",
-            "GET /api/v1/namespaces/*/member-candidates", "namespace:manage",
-            "POST /api/v1/namespaces/*/members", "namespace:manage",
-            "DELETE /api/v1/namespaces/*/members/*", "namespace:manage",
-            "PUT /api/v1/namespaces/*/members/*/role", "namespace:manage");
+    /**
+     * Every API-token route added after the a3dc2c4a snapshot, with its explicit capability.
+     * This map is the single classification list: a route absent from both the baseline file and
+     * this map fails {@link #everyPolicyHasAnExplicitD2ClassificationAndDeleteRequirementsAreUnchanged},
+     * and a route added here must declare its required scope rather than inherit a default.
+     */
+    private static final Map<String, String> ADDITION_SCOPES = additionScopes();
+
+    private static Map<String, String> additionScopes() {
+        Map<String, String> scopes = new java.util.LinkedHashMap<>();
+        for (String prefix : List.of("/api/v1", "/api/web")) {
+            scopes.put("GET " + prefix + "/me/namespaces", "skill:read");
+            scopes.put("GET " + prefix + "/me/namespaces/page", "skill:read");
+            scopes.put("PUT " + prefix + "/skills/*/subscription", "skill:read");
+            scopes.put("DELETE " + prefix + "/skills/*/subscription", "skill:read");
+            scopes.put("POST " + prefix + "/skills/*/*/proposals", "skill:submit");
+        }
+        scopes.put("GET /api/v1/me/skills", "skill:read");
+        scopes.put("GET /api/v1/namespaces/*/members", "namespace:read");
+        scopes.put("GET /api/v1/namespaces/*/member-candidates", "namespace:manage");
+        scopes.put("POST /api/v1/namespaces/*/members", "namespace:manage");
+        scopes.put("DELETE /api/v1/namespaces/*/members/*", "namespace:manage");
+        scopes.put("PUT /api/v1/namespaces/*/members/*/role", "namespace:manage");
+        scopes.put("GET /api/cli/v1/github-repositories/*/install-plan", "skill:read");
+        scopes.put("GET /api/web/github-repositories/*/install-plan", "skill:read");
+        scopes.put("POST /api/v1/skills/discover", "skill:read");
+        return Map.copyOf(scopes);
+    }
 
     private Set<String> additions() {
-        Set<String> keys = new HashSet<>();
-        for (String prefix : List.of("/api/v1", "/api/web")) {
-            keys.add("GET " + prefix + "/me/namespaces");
-            keys.add("GET " + prefix + "/me/namespaces/page");
-            keys.add("PUT " + prefix + "/skills/*/subscription");
-            keys.add("DELETE " + prefix + "/skills/*/subscription");
-        }
-        keys.addAll(ACCOUNT_ROUTES.keySet());
-        keys.add("GET /api/cli/v1/github-repositories/*/install-plan");
-        keys.add("GET /api/web/github-repositories/*/install-plan");
-        keys.add("POST /api/v1/skills/discover");
-        return keys;
+        return ADDITION_SCOPES.keySet();
     }
 
     private boolean oldAllowed(List<Policy> baseline, String method, String path, Set<String> stored) {
