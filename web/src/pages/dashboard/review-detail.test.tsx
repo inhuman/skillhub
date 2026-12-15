@@ -802,6 +802,11 @@ describe('ReviewDetailPage', () => {
     nonAdmin.unmount()
 
     userMock.platformRoles = ['SUPER_ADMIN']
+    const admin = render(<ReviewDetailPage />)
+    expect(screen.getByTestId('designated-reviewers').textContent).toBe('reviewers-for-42')
+    admin.unmount()
+
+    userMock.platformRoles = ['REVIEWER_MANAGER']
     render(<ReviewDetailPage />)
     expect(screen.getByTestId('designated-reviewers').textContent).toBe('reviewers-for-42')
   })

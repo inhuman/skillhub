@@ -213,6 +213,61 @@ class AccountMergeServiceTest {
     }
 
     @Test
+    void confirm_carriesGrantSourceAndKeepsManualGrantOverLdapOnDuplicateRole() throws Exception {
+        UserAccount primary = new UserAccount("usr_primary", "primary", "primary@example.com", null);
+        UserAccount secondary = new UserAccount("usr_secondary", "secondary", "", null);
+        AccountMergeRequest request = request("usr_primary", "usr_secondary", "encoded");
+        request.setStatus(AccountMergeRequest.STATUS_VERIFIED);
+        Role manualRole = mock(Role.class);
+        given(manualRole.getCode()).willReturn("REVIEWER_MANAGER");
+        Role ldapOnlyRole = mock(Role.class);
+        given(ldapOnlyRole.getCode()).willReturn("AUDITOR");
+        Role sharedLdapRole = mock(Role.class);
+        given(sharedLdapRole.getCode()).willReturn("SKILL_ADMIN");
+        UserRoleBinding primaryManual = new UserRoleBinding("usr_primary", manualRole,
+                UserRoleBinding.SOURCE_MANUAL);
+        UserRoleBinding secondaryLdap = new UserRoleBinding("usr_secondary", ldapOnlyRole,
+                UserRoleBinding.SOURCE_LDAP);
+        UserRoleBinding primaryLdapShared = new UserRoleBinding("usr_primary", sharedLdapRole,
+                UserRoleBinding.SOURCE_LDAP);
+        UserRoleBinding secondaryManualShared = new UserRoleBinding("usr_secondary", sharedLdapRole,
+                UserRoleBinding.SOURCE_MANUAL);
+
+        given(mergeRequestRepository.findByIdAndPrimaryUserId(7L, "usr_primary")).willReturn(Optional.of(request));
+        given(userAccountRepository.findLockedFreshById("usr_primary")).willReturn(Optional.of(primary));
+        given(userAccountRepository.findLockedFreshById("usr_secondary")).willReturn(Optional.of(secondary));
+        given(mergeRequestRepository.save(any(AccountMergeRequest.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(userRoleBindingRepository.findByUserId("usr_primary"))
+                .willReturn(List.of(primaryManual, primaryLdapShared));
+        given(userRoleBindingRepository.findByUserId("usr_secondary"))
+                .willReturn(List.of(secondaryLdap, secondaryManualShared));
+        given(namespaceMemberRepository.findByUserId("usr_secondary")).willReturn(List.of());
+        given(localCredentialRepository.findByUserId("usr_primary")).willReturn(Optional.empty());
+        given(localCredentialRepository.findByUserId("usr_secondary")).willReturn(Optional.empty());
+
+        service.confirm("usr_primary", 7L);
+
+        var savedBindings = org.mockito.Mockito.mockingDetails(userRoleBindingRepository)
+                .getInvocations().stream()
+                .filter(invocation -> invocation.getMethod().getName().equals("save"))
+                .map(invocation -> (UserRoleBinding) invocation.getArgument(0))
+                .toList();
+        assertThat(savedBindings).anySatisfy(binding -> {
+            assertThat(binding.getUserId()).isEqualTo("usr_primary");
+            assertThat(binding.getRole().getCode()).isEqualTo("AUDITOR");
+            assertThat(binding.getGrantSource()).isEqualTo(UserRoleBinding.SOURCE_LDAP);
+        });
+        assertThat(savedBindings).anySatisfy(binding -> {
+            assertThat(binding.getRole().getCode()).isEqualTo("SKILL_ADMIN");
+            assertThat(binding.getGrantSource()).isEqualTo(UserRoleBinding.SOURCE_MANUAL);
+        });
+        assertThat(primaryLdapShared.getGrantSource()).isEqualTo(UserRoleBinding.SOURCE_MANUAL);
+        assertThat(secondaryManualShared.getGrantSource()).isEqualTo(UserRoleBinding.SOURCE_MANUAL);
+        assertThat(primaryManual.getGrantSource()).isEqualTo(UserRoleBinding.SOURCE_MANUAL);
+        verify(userRoleBindingRepository).deleteAll(List.of(secondaryLdap, secondaryManualShared));
+    }
+
+    @Test
     void confirm_revokesMergedAndPromotedTeamAutoPublicationThroughSharedRevocation() throws Exception {
         UserAccount primary = new UserAccount("usr_primary", "primary", "primary@example.com", null);
         UserAccount secondary = new UserAccount("usr_secondary", "secondary", "", null);

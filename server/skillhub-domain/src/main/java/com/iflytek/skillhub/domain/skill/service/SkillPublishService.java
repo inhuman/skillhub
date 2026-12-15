@@ -102,7 +102,11 @@ public class SkillPublishService {
         this.teamAutoPublicationPolicy = policy;
     }
 
-    /** Designated-reviewer mode disables automatic publication and the role-based publish bypass. */
+    /**
+     * Designated-reviewer mode replaces automatic publication with the single rule
+     * {@code requiresReview(skill)} (an active designated reviewer keeps the version pending) and
+     * removes the role-based published bypass for a reviewed template.
+     */
     @Autowired(required = false)
     public void setDesignatedReviewPolicy(com.iflytek.skillhub.domain.review.DesignatedReviewPolicy policy) {
         this.designatedReviewPolicy = policy;
@@ -838,10 +842,30 @@ public class SkillPublishService {
                     .filter(existing -> Objects.equals(existing.getId(), requestedSkillId))
                     .findFirst()
                     .orElseThrow(() -> new DomainBadRequestException("error.skill.notFound", skillSlug));
-            if (!isResponsiblePublisher(requested, publisherId)) {
+            if (!canUpdateTarget(requested, publisherId)) {
                 throw new DomainForbiddenException("error.skill.access.denied", skillSlug);
             }
             selectedSkillId = requested.getId();
+        }
+        // Slug-only publication by another signed-in user adopts the single published record when
+        // that record has no active reviewer instead of creating a personal copy or demanding an
+        // explicit id. Several published records, a PRIVATE record or an actively reviewed template
+        // keeps the old refusal.
+        Skill adoptedReviewerLessSkill = null;
+        if (requestedSkillId == null && proposalTarget == null && syncTarget == null && bundleTarget == null
+                && designatedReviewEnabled()) {
+            List<Skill> publishedAtSlug = existingSkills.stream()
+                    .filter(this::hasPublishedVersion)
+                    .toList();
+            if (publishedAtSlug.size() == 1
+                    && skillRepository.findByNamespaceIdAndSlugAndOwnerId(
+                            namespace.getId(), skillSlug, publisherId).isEmpty()) {
+                Skill candidate = publishedAtSlug.getFirst();
+                if (!publisherId.equals(candidate.getOwnerId()) && isAdoptableReviewerLessPublished(candidate)) {
+                    adoptedReviewerLessSkill = candidate;
+                    selectedSkillId = candidate.getId();
+                }
+            }
         }
         List<Skill> publishedWithoutPersonalRecord = new ArrayList<>();
         boolean exactBoundSkill = syncTarget != null && syncTarget.expectedSkillId() != null
@@ -927,10 +951,12 @@ public class SkillPublishService {
                         .filter(existing -> Objects.equals(existing.getId(), requestedSkillId))
                         .findFirst()
                         .orElseThrow(() -> new DomainBadRequestException("error.skill.notFound", skillSlug));
-                if (!isResponsiblePublisher(selected, publisherId)) {
+                if (!canUpdateTarget(selected, publisherId)) {
                     throw new DomainForbiddenException("error.skill.access.denied", skillSlug);
                 }
                 skill = selected;
+            } else if (adoptedReviewerLessSkill != null) {
+                skill = adoptedReviewerLessSkill;
             } else {
                 var owned = skillRepository.findByNamespaceIdAndSlugAndOwnerId(
                         namespace.getId(), skillSlug, publisherId);
@@ -1060,10 +1086,28 @@ public class SkillPublishService {
         if (syncTarget != null) {
             version.setGithubSyncIngestionId(syncTarget.ingestionId());
         }
-        // Designated-reviewer mode removes the platform role bypass: publication always needs one
-        // explicit assigned reviewer approval, never an implicit auto-publish.
-        boolean autoPublish = tokenCapabilities == null
-                && (forceAutoPublish || (isSuperAdmin && !designatedReviewEnabled()));
+        // Designated-reviewer mode: a template without an active reviewer publishes immediately,
+        // while a template with at least one active reviewer keeps every new version pending until
+        // one explicit assigned reviewer approval. The reviewer list is resolved AFTER the target
+        // Skill is known and re-checked under the Skill row lock before the published pointer moves.
+        boolean autoPublish;
+        if (designatedReviewEnabled()) {
+            // Serialize with concurrent assign/revoke: read the reviewer list only while holding
+            // the Skill row lock, then derive the single publication rule from it.
+            Skill lockedSkill = skill.getId() == null
+                    ? skill
+                    : skillRepository.findLockedById(skill.getId()).orElse(skill);
+            boolean requiresReview = designatedReviewPolicy.requiresReview(lockedSkill.getId());
+            autoPublish = tokenCapabilities == null && forceAutoPublish
+                    || (syncTarget == null && bundleTarget == null && !requiresReview
+                        && (tokenCapabilities == null
+                            || tokenCapabilities.contains(SkillTokenCapabilityPolicy.SUBMIT)));
+        } else {
+            // Legacy/upstream branch, intentionally unchanged: only reachable when designated
+            // reviewer mode is disabled, where the historical publish bypass still applies.
+            autoPublish = tokenCapabilities == null
+                    && (forceAutoPublish || (isSuperAdmin && !designatedReviewEnabled()));
+        }
         if (autoPublish) {
             version.setStatus(SkillVersionStatus.PUBLISHED);
             version.setPublishedAt(currentTime());
@@ -1252,7 +1296,7 @@ public class SkillPublishService {
         // 12. Update skill metadata and move the published pointer for auto-publish flows.
         // A pending update must not replace the currently published title or summary, and an edit
         // proposal never changes the published release, the latest pointer or the template metadata.
-        if (proposalTarget == null) {
+        if (proposalTarget == null || autoPublish) {
             if (autoPublish || visibility == SkillVisibility.PRIVATE || skill.getLatestVersionId() == null) {
                 skill.setDisplayName(metadata.displayName());
                 skill.setSummary(metadata.shortDescription());
@@ -1425,6 +1469,30 @@ public class SkillPublishService {
 
     private String buildBundleStorageKey(Long skillId, Long versionId) {
         return String.format("packages/%d/%d/bundle.zip", skillId, versionId);
+    }
+
+    /**
+     * A designated-reviewer template with no active reviewer and a published release is open to
+     * an update by any signed-in publisher; PRIVATE records and actively reviewed templates are not.
+     */
+    private boolean canUpdateTarget(Skill skill, String publisherId) {
+        if (isResponsiblePublisher(skill, publisherId)) {
+            return true;
+        }
+        return designatedReviewEnabled() && isAdoptableReviewerLessPublished(skill);
+    }
+
+    private boolean isAdoptableReviewerLessPublished(Skill skill) {
+        if (skill.getVisibility() != SkillVisibility.PUBLIC
+                && skill.getVisibility() != SkillVisibility.NAMESPACE_ONLY) {
+            return false;
+        }
+        return hasPublishedVersion(skill) && !designatedReviewPolicy.requiresReview(skill.getId());
+    }
+
+    private boolean hasPublishedVersion(Skill skill) {
+        return !skillVersionRepository
+                .findBySkillIdAndStatus(skill.getId(), SkillVersionStatus.PUBLISHED).isEmpty();
     }
 
     /** The owner, or the maintainer of a namespace-owned record, may update it. */

@@ -4,6 +4,7 @@ import com.iflytek.skillhub.auth.rbac.RbacService;
 import com.iflytek.skillhub.domain.audit.AuditDetail;
 import com.iflytek.skillhub.domain.audit.AuditLogService;
 import com.iflytek.skillhub.domain.review.DesignatedReviewPolicy;
+import com.iflytek.skillhub.domain.review.ReviewerRevokeAutopublishService;
 import com.iflytek.skillhub.domain.review.SkillReviewerAssignment;
 import com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException;
 import com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException;
@@ -40,6 +41,7 @@ public class ReviewerAssignmentAppService {
     private final AuditLogService audit;
     private final RequestIdAccessor requestIds;
     private final Clock clock;
+    private final ReviewerRevokeAutopublishService revokeAutopublish;
 
     public ReviewerAssignmentAppService(DesignatedReviewPolicy policy,
                                         SkillRepository skills,
@@ -47,7 +49,8 @@ public class ReviewerAssignmentAppService {
                                         RbacService rbac,
                                         AuditLogService audit,
                                         RequestIdAccessor requestIds,
-                                        Clock clock) {
+                                        Clock clock,
+                                        ReviewerRevokeAutopublishService revokeAutopublish) {
         this.policy = policy;
         this.skills = skills;
         this.accounts = accounts;
@@ -55,6 +58,7 @@ public class ReviewerAssignmentAppService {
         this.audit = audit;
         this.requestIds = requestIds;
         this.clock = clock;
+        this.revokeAutopublish = revokeAutopublish;
     }
 
     @Transactional(readOnly = true)
@@ -69,6 +73,8 @@ public class ReviewerAssignmentAppService {
                                               AuditRequestContext auditContext) {
         requireAdmin(actorId);
         requireSkill(skillId);
+        // Serializes the assignment list with a concurrent publish/revoke of the same Skill.
+        lockSkill(skillId);
         String reviewer = requireReviewerUserId(reviewerUserId);
         if (accounts.findById(reviewer).isEmpty()) {
             throw new DomainNotFoundException("error.admin.user.notFound", reviewer);
@@ -85,6 +91,8 @@ public class ReviewerAssignmentAppService {
                                               AuditRequestContext auditContext) {
         requireAdmin(actorId);
         requireSkill(skillId);
+        // Serializes the assignment list with a concurrent publish/assign of the same Skill.
+        lockSkill(skillId);
         String reviewer = requireReviewerUserId(reviewerUserId);
         if (!policy.revoke(skillId, reviewer, actorId, clock.instant())) {
             throw new DomainNotFoundException("review.reviewer.notFound", reviewer);
@@ -92,7 +100,21 @@ public class ReviewerAssignmentAppService {
         audit.record(actorId, "REVIEWER_REVOKED", "SKILL_REVIEWER_ASSIGNMENT", skillId,
                 requestIds.current(), contextIp(auditContext), contextUserAgent(auditContext),
                 AuditDetail.of("skillId", skillId, "reviewerUserId", reviewer));
+        autopublishAfterLastReviewerRevoked(skillId, reviewer, auditContext);
         return response(skillId);
+    }
+
+    /**
+     * Runs the revoke-triggered system publication while the Skill row lock and the revoking
+     * transaction are still held, so a concurrent assign that committed first always wins.
+     */
+    private void autopublishAfterLastReviewerRevoked(Long skillId, String revokedReviewerId,
+                                                     AuditRequestContext auditContext) {
+        if (revokeAutopublish == null) {
+            return;
+        }
+        revokeAutopublish.afterRevoke(skillId, revokedReviewerId,
+                requestIds.current(), contextIp(auditContext), contextUserAgent(auditContext));
     }
 
     private void requireAdmin(String actorId) {
@@ -103,6 +125,11 @@ public class ReviewerAssignmentAppService {
         if (skillId == null || skills.findById(skillId).isEmpty()) {
             throw new DomainNotFoundException("error.skill.notFound", skillId);
         }
+    }
+
+    private void lockSkill(Long skillId) {
+        skills.findLockedById(skillId)
+                .orElseThrow(() -> new DomainNotFoundException("error.skill.notFound", skillId));
     }
 
     private String requireReviewerUserId(String reviewerUserId) {

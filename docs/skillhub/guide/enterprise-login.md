@@ -86,6 +86,12 @@ SAML 额外注意：SP 签名证书由 SkillHub 生成（RSA 3072，730 天）�
 
 `SKILLHUB_NAMESPACE_ENROLLMENT_ENABLED` 默认关闭，升级不会自动给存量账号入会。需要在组织页「默认团队命名空间入会」创建策略：选择团队 Namespace、适用范围（组织成员、指定外部身份来源、全部账号），启用后新账号首次激活或首次建立合格企业绑定时自动加入，只授予 `MEMBER`。LDAP / AD 的登录和绑定不触发默认入会，需要目录组映射或手工授权。
 
+## 目录组到平台角色（可选）
+
+`SKILLHUB_AUTH_ENTERPRISE_LDAP_ROLE_GROUP_ENTRIES` 配置 `<组名或 DN>=<角色代码>`，多项用分号分隔，例如 `reviewers=REVIEWER_MANAGER`。组名忽略大小写匹配组的 `cn`，DN 必须整串匹配。每次 LDAP 登录在建立会话的同一事务里读取组：优先用户条目的 `memberOf`，没有该属性时在组侧按 `(|(&(objectClass=groupofnames)(member=<用户DN>))(&(objectClass=posixgroup)(memberUid=<登录名>)))` 搜索，搜索起点为 `SKILLHUB_AUTH_ENTERPRISE_LDAP_GROUP_BASE_DN`；未配置时由用户搜索根 `cn=users,...` 推导出 `cn=groups,...`，推导不出则只读 `memberOf`，此时缺属性就不授权（角色 fail-closed，不影响登录本身）。命中组时写入 `grant_source='ldap'` 的 `user_role_binding`，退出组后下次登录只删除该角色的 ldap 绑定；手工绑定永不被覆盖，同一角色手工与目录同时命中时保留手工行，退出组也不会删除。`PUT /api/v1/admin/users/{userId}/role` 只管理手工绑定。目录组永远不能授予 `SUPER_ADMIN`。
+
+组内角色变化在下一次登录或服务端会话过期时生效（`SERVER_SERVLET_SESSION_TIMEOUT`，默认 `8h`），当前不支持按用户立即失效会话。如果登录时读不到目录组，ldap 管理的角色不会授予（已有的 ldap 绑定会被删除），下次能成功读取组的登录会重新授予；登录本身照常成功。
+
 存量账号先预览再确认。预览 30 分钟过期，未确认的预览和明细在 24 小时后清理。手工、目录和默认入会三种来源分别记录，暂停成员、离职、换绑或移除策略目标时按来源撤回。换代策略时使用后继策略和补发，不要直接改旧策略范围。
 
 ## 上线验收清单

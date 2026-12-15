@@ -109,12 +109,118 @@
           "msg": "API token is missing required scope: skill:submit",
           "data": null,
           "errorCode": "error.apiToken.scope.missing",
-          "errorArgs": ["skill:submit"],
+          "errorArgs": [
+            "skill:submit"
+          ],
           "timestamp": "2026-01-03T12:00:04Z",
           "requestId": "req-example-anon-005"
         }
       }
+    },
+    {
+      "description": "Anonymous self-assignment of a reviewer seat.",
+      "request": {
+        "method": "POST",
+        "path": "/api/web/skills/id/101/reviewers/self",
+        "headers": {
+          "Content-Type": "application/json"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "code": 401,
+          "msg": "Authentication required",
+          "data": null,
+          "timestamp": "2026-01-03T12:00:05Z",
+          "requestId": "req-example-anon-006"
+        }
+      }
+    },
+    {
+      "description": "Client API token with every scope on the self-assignment route: session-only surface, never token-reachable, review/manage authority is never minted into a client token.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/skills/id/101/reviewers/self",
+        "headers": {
+          "Authorization": "Bearer <client token with every scope>",
+          "Content-Type": "application/json"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "code": 403,
+          "msg": "API token cannot access endpoint: /api/v1/skills/id/101/reviewers/self",
+          "data": null,
+          "errorCode": "error.apiToken.endpoint.unsupported",
+          "errorArgs": [
+            "/api/v1/skills/id/101/reviewers/self"
+          ],
+          "timestamp": "2026-01-03T12:00:06Z",
+          "requestId": "req-example-anon-007"
+        }
+      }
+    },
+    {
+      "description": "Authenticated user who is not the responsible owner of card 201 tries to assign themselves as reviewer.",
+      "request": {
+        "method": "POST",
+        "path": "/api/web/skills/id/201/reviewers/self",
+        "headers": {
+          "Cookie": "SESSION=<bob browser session>",
+          "X-XSRF-TOKEN": "<csrf token>",
+          "Content-Type": "application/json"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "code": 403,
+          "msg": "Access denied to skill: example-template",
+          "data": null,
+          "timestamp": "2026-01-03T12:00:07Z",
+          "requestId": "req-example-anon-008"
+        }
+      }
+    },
+    {
+      "description": "Responsible owner names another user in the self-assignment request: self service never assigns a different user.",
+      "request": {
+        "method": "POST",
+        "path": "/api/web/skills/id/101/reviewers/self",
+        "headers": {
+          "Cookie": "SESSION=<alice browser session>",
+          "X-XSRF-TOKEN": "<csrf token>",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "userId": "bob"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "code": 403,
+          "msg": "You can assign or revoke only your own reviewer seat; ask a reviewer manager to manage other users.",
+          "data": null,
+          "timestamp": "2026-01-03T12:00:08Z",
+          "requestId": "req-example-anon-009"
+        }
+      }
     }
   ],
-  "notes": "Negative fixture. Anonymous writes are 401 at the security layer; token-scope denials are 403 error.apiToken.scope.missing; review and admin reviewer-assignment routes are session-only and refused for every token scope."
+  "notes": "Negative fixture. Anonymous writes are 401 at the security layer; token-scope denials are 403 error.apiToken.scope.missing; review, self-assignment and admin reviewer-assignment routes are session-only and refused for every token scope (error.apiToken.endpoint.unsupported). Self-assignment also refuses a non-responsible user and any attempt to name another user with 403."
 }

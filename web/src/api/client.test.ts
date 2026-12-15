@@ -173,6 +173,41 @@ describe('review template reviewer administration API', () => {
   })
 })
 
+describe('reviewer self-assignment API', () => {
+  it('uses the web-prefixed self routes with session cookies and CSRF on writes', async () => {
+    window.__SKILLHUB_RUNTIME_CONFIG__ = { apiBaseUrl: '/skillhub' }
+    vi.stubGlobal('document', { cookie: 'XSRF-TOKEN=self-xsrf' })
+    const assigned = { skillId: 42, reviewers: [{ userId: 'owner-1', displayName: 'Owner', assignedBy: 'owner-1', assignedAt: '2026-03-19T00:00:00Z' }] }
+    const removed = { skillId: 42, reviewers: [] }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ code: 0, msg: 'ok', data: assigned }))
+      .mockResolvedValueOnce(Response.json({ code: 0, msg: 'ok', data: removed }))
+    vi.stubGlobal('fetch', fetchMock)
+    const base = '/skillhub/api/web/skills/id/42/reviewers/self'
+
+    await expect(reviewApi.selfAssignReviewer(42)).resolves.toEqual(assigned)
+    await expect(reviewApi.selfRevokeReviewer(42)).resolves.toEqual(removed)
+
+    expect(fetchMock.mock.calls[0][0]).toBe(base)
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST' })
+    expect(fetchMock.mock.calls[0][1].headers.get('X-XSRF-TOKEN')).toBe('self-xsrf')
+    expect(fetchMock.mock.calls[1][0]).toBe(base)
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'DELETE' })
+    expect(fetchMock.mock.calls[1][1].headers.get('X-XSRF-TOKEN')).toBe('self-xsrf')
+  })
+
+  it('surfaces the server refusal when the caller is not the responsible user', async () => {
+    window.__SKILLHUB_RUNTIME_CONFIG__ = { apiBaseUrl: '/skillhub' }
+    vi.stubGlobal('document', { cookie: 'XSRF-TOKEN=self-xsrf' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(
+      { code: 403, msg: 'Access denied to skill: example-template', data: null },
+      { status: 403 },
+    )))
+
+    await expect(reviewApi.selfAssignReviewer(42)).rejects.toMatchObject({ status: 403 })
+  })
+})
+
 describe('organization login confirmation API', () => {
   it('uses uncached reads and CSRF-protected POST actions under the configured API base', async () => {
     window.__SKILLHUB_RUNTIME_CONFIG__ = { apiBaseUrl: '/skillhub' }

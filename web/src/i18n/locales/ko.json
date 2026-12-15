@@ -2857,6 +2857,7 @@
     "selectRole": "역할 선택",
     "roleUser": "사용자",
     "roleReviewer": "검토자",
+    "roleReviewerManager": "검토 관리자",
     "roleUserAdmin": "사용자 관리자",
     "roleAuditor": "감사자",
     "roleSuperAdmin": "최고 관리자",
@@ -4366,6 +4367,18 @@
       "revokeFailed": "검토자 지정을 취소할 수 없습니다.",
       "userRequired": "지정할 사용자 ID를 입력하세요.",
       "alreadyAssigned": "이 사용자는 이미 지정된 검토자입니다."
+    },
+    "selfReviewer": {
+      "title": "이 스킬 직접 검토하기",
+      "description": "자신의 스킬 템플릿의 지정 검토자가 되거나 검토를 중단합니다. 스킬의 책임 사용자만 가능하며, 검토자 관리자와 플랫폼 관리자는 검토자 패널에서 전체 목록을 관리합니다.",
+      "assign": "나를 검토자로 지정",
+      "assigning": "지정 중…",
+      "assignSuccess": "이 스킬의 지정 검토자가 되었습니다.",
+      "assignFailed": "자신을 검토자로 지정할 수 없습니다.",
+      "revoke": "이 스킬 검토 중단",
+      "revoking": "취소 중…",
+      "revokeSuccess": "더 이상 이 스킬의 지정 검토자가 아닙니다.",
+      "revokeFailed": "검토자 자격을 취소할 수 없습니다."
     }
   },
   "token": {

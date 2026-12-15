@@ -15,7 +15,9 @@ import static org.mockito.Mockito.when;
 import com.iflytek.skillhub.auth.rbac.RbacService;
 import com.iflytek.skillhub.domain.audit.AuditLogService;
 import com.iflytek.skillhub.domain.review.DesignatedReviewPolicy;
+import com.iflytek.skillhub.domain.review.ReviewerRevokeAutopublishService;
 import com.iflytek.skillhub.domain.review.SkillReviewerAssignment;
+import com.iflytek.skillhub.domain.review.SkillReviewerAssignmentRepository;
 import com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException;
 import com.iflytek.skillhub.domain.shared.exception.DomainForbiddenException;
 import com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException;
@@ -48,12 +50,14 @@ class ReviewerAssignmentAppServiceTest {
     private final RbacService rbac = mock(RbacService.class);
     private final AuditLogService audit = mock(AuditLogService.class);
     private final RequestIdAccessor requestIds = mock(RequestIdAccessor.class);
+    private final ReviewerRevokeAutopublishService revokeAutopublish = mock(ReviewerRevokeAutopublishService.class);
     private final ReviewerAssignmentAppService service = new ReviewerAssignmentAppService(
-            policy, skills, accounts, rbac, audit, requestIds, Clock.fixed(NOW, ZoneOffset.UTC));
+            policy, skills, accounts, rbac, audit, requestIds, Clock.fixed(NOW, ZoneOffset.UTC), revokeAutopublish);
 
     @BeforeEach
     void defaults() {
         org.mockito.Mockito.lenient().when(skills.findById(SKILL_ID)).thenReturn(Optional.of(mock(Skill.class)));
+        org.mockito.Mockito.lenient().when(skills.findLockedById(SKILL_ID)).thenReturn(Optional.of(mock(Skill.class)));
         org.mockito.Mockito.lenient().when(rbac.getUserRoleCodes(ADMIN)).thenReturn(Set.of("SUPER_ADMIN"));
         org.mockito.Mockito.lenient().when(rbac.getUserRoleCodes("skill-admin")).thenReturn(Set.of("SKILL_ADMIN"));
         org.mockito.Mockito.lenient().when(rbac.getUserRoleCodes("user")).thenReturn(Set.of("USER"));
@@ -74,6 +78,50 @@ class ReviewerAssignmentAppServiceTest {
         verifyNoInteractions(accounts, audit);
         verify(policy, never()).assign(any(), anyString(), anyString(), any());
         verify(policy, never()).revoke(any(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void reviewerManagerListsAssignsAndRevokesWithRealPolicy() {
+        SkillReviewerAssignmentRepository assignmentRepository =
+                mock(SkillReviewerAssignmentRepository.class);
+        when(assignmentRepository.save(any(SkillReviewerAssignment.class)))
+                .thenAnswer(call -> {
+                    SkillReviewerAssignment assignment = call.getArgument(0);
+                    if (assignment.getId() == null) {
+                        setId(assignment, 56L);
+                    }
+                    return assignment;
+                });
+        DesignatedReviewPolicy realPolicy = new DesignatedReviewPolicy(
+                assignmentRepository,
+                mock(com.iflytek.skillhub.domain.skill.SkillVersionRepository.class),
+                skills, true);
+        ReviewerAssignmentAppService managerService = new ReviewerAssignmentAppService(
+                realPolicy, skills, accounts, rbac, audit, requestIds, Clock.fixed(NOW, ZoneOffset.UTC),
+                revokeAutopublish);
+        when(rbac.getUserRoleCodes("manager")).thenReturn(Set.of("REVIEWER_MANAGER"));
+        UserAccount account = new UserAccount(REVIEWER, "Reviewer One", "reviewer@example.invalid", null);
+        when(accounts.findById(REVIEWER)).thenReturn(Optional.of(account));
+        SkillReviewerAssignment saved = new SkillReviewerAssignment(SKILL_ID, REVIEWER, "manager", NOW);
+        setId(saved, 56L);
+        when(accounts.findByIdIn(List.of(REVIEWER))).thenReturn(List.of(account));
+        when(assignmentRepository.findBySkillIdAndReviewerUserId(SKILL_ID, REVIEWER))
+                .thenReturn(Optional.empty(), Optional.of(saved));
+        when(assignmentRepository.findBySkillIdAndStatusOrderByAssignedAtAscIdAsc(
+                SKILL_ID, com.iflytek.skillhub.domain.review.SkillReviewerAssignmentStatus.ACTIVE))
+                .thenReturn(List.of(), List.of(saved), List.of());
+
+        assertEquals(List.of(), managerService.list(SKILL_ID, "manager").reviewers());
+        ReviewerAssignmentsResponse assigned = managerService.assign(SKILL_ID, REVIEWER, "manager",
+                new AuditRequestContext("127.0.0.1", "test"));
+        assertEquals(REVIEWER, assigned.reviewers().getFirst().userId());
+        ReviewerAssignmentsResponse revoked = managerService.revoke(SKILL_ID, REVIEWER, "manager",
+                new AuditRequestContext("127.0.0.1", "test"));
+        assertEquals(List.of(), revoked.reviewers());
+        verify(audit).record(eq("manager"), eq("REVIEWER_ASSIGNED"), eq("SKILL_REVIEWER_ASSIGNMENT"), eq(56L),
+                eq("request-1"), eq("127.0.0.1"), eq("test"), anyString());
+        verify(audit).record(eq("manager"), eq("REVIEWER_REVOKED"), eq("SKILL_REVIEWER_ASSIGNMENT"), eq(SKILL_ID),
+                eq("request-1"), eq("127.0.0.1"), eq("test"), anyString());
     }
 
     @Test
@@ -127,6 +175,9 @@ class ReviewerAssignmentAppServiceTest {
         assertEquals(List.of(), response.reviewers());
         verify(audit).record(eq(ADMIN), eq("REVIEWER_REVOKED"), eq("SKILL_REVIEWER_ASSIGNMENT"), eq(SKILL_ID),
                 eq("request-1"), eq("127.0.0.1"), eq("test-agent"), anyString());
+        // The revoke-triggered system publication runs in the same transaction while the Skill is locked.
+        verify(skills).findLockedById(SKILL_ID);
+        verify(revokeAutopublish).afterRevoke(SKILL_ID, REVIEWER, "request-1", "127.0.0.1", "test-agent");
     }
 
     @Test

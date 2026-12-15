@@ -81,6 +81,22 @@ class RouteSecurityPolicyRegistryTest {
     }
 
     @Test
+    void reviewerSelfAssignmentRoutesAreAuthenticatedAndSessionOnlyForEveryTokenScope() {
+        for (String prefix : List.of("/api/v1", "/api/web")) {
+            for (String method : List.of("POST", "DELETE")) {
+                String route = prefix + "/skills/id/101/reviewers/self";
+                assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
+                        registry.accessLevel(method, route));
+                assertTrue(registry.sessionOnlyRoutes().contains(method + " " + prefix
+                        + "/skills/id/*/reviewers/self"));
+                assertFalse(registry.authorizeApiToken(method, route, ALL_SCOPES).allowed());
+                assertFalse(registry.authorizeApiToken(method, route, Set.of()).allowed());
+                assertFalse(registry.shouldIgnoreCsrf(method, route, null));
+            }
+        }
+    }
+
+    @Test
     void sitePresentationIsPublicReadOnlyAndManagementIsNeverAnApiTokenCapability() {
         for (String route : List.of("/api/v1/site-presentation", "/api/v1/site-presentation/assets/asset-id")) {
             assertEquals(RouteSecurityPolicyRegistry.AccessLevel.PERMIT_ALL, registry.accessLevel("GET", route));

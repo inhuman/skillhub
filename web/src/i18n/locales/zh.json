@@ -2867,6 +2867,7 @@
     "selectRole": "选择角色",
     "roleUser": "普通用户",
     "roleReviewer": "审核员",
+    "roleReviewerManager": "评审管理员",
     "roleUserAdmin": "用户管理员",
     "roleAuditor": "审计员",
     "roleSuperAdmin": "超级管理员",
@@ -4376,6 +4377,18 @@
       "revokeFailed": "无法撤销审核人。",
       "userRequired": "请输入要指定的用户 ID。",
       "alreadyAssigned": "该用户已被指定为审核人。"
+    },
+    "selfReviewer": {
+      "title": "自行审核此技能",
+      "description": "将自己指定为您自己技能模板的指定审核人，或取消审核。只有该技能的负责人可以这样做；审核人管理者和平台管理员在“审核人”面板中管理完整列表。",
+      "assign": "指定自己为审核人",
+      "assigning": "正在指定…",
+      "assignSuccess": "您已被指定为该技能的审核人。",
+      "assignFailed": "无法将自己指定为审核人。",
+      "revoke": "取消审核此技能",
+      "revoking": "正在取消…",
+      "revokeSuccess": "您不再是该技能的审核人。",
+      "revokeFailed": "无法取消您的审核人身份。"
     }
   },
   "token": {

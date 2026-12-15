@@ -9,6 +9,8 @@ import { CrossSourceTwinNotice } from '@/features/skill/cross-source-twin-notice
 import { MarkdownRenderer } from '@/features/skill/markdown-renderer'
 import { SkillVisibilityDialog } from '@/features/skill/skill-visibility-dialog'
 import { SkillHandoverPanel } from '@/features/skill/skill-handover-panel'
+import { DesignatedReviewersSection } from '@/features/review/designated-reviewers-section'
+import { SelfReviewerSection } from '@/features/review/self-reviewer-section'
 import { SkillAvatar } from '@/features/skill/skill-avatar'
 import { SkillAvatarTakedown } from '@/features/skill/skill-avatar-takedown'
 import { resolvePackageRelativeLink } from '@/features/skill/package-relative-link'
@@ -272,6 +274,14 @@ export function SkillDetailPage() {
   const canReport = skill?.canReport ?? true
   const canHardDeleteSkill = Boolean(skill && user && ((!skill.ownerReadOnly && skill.ownerId === user.userId) || hasRole('SUPER_ADMIN')))
   const canManageLabels = Boolean(skill && user && (skill.canManageLifecycle || hasRole('SUPER_ADMIN')))
+  const canManageReviewers = Boolean(skill && (hasRole('SUPER_ADMIN') || hasRole('REVIEWER_MANAGER')))
+  // The server is authoritative: the self-service route refuses anyone but the responsible user
+  // with 403. A namespace-owned skill has no owner id, so its maintainer is identified by the
+  // server-computed lifecycle capability; a user-owned skill must name the signed-in user.
+  const canSelfAssignReviewer = Boolean(
+    skill && user && skill.canManageLifecycle && !skill.ownerReadOnly
+      && (!skill.ownerId || skill.ownerId === user.userId),
+  )
   const canManageSecurityScan = Boolean(skill && user && (
     skill.canManageLifecycle || hasRole('SKILL_ADMIN') || hasRole('SUPER_ADMIN')
   ))
@@ -1555,6 +1565,10 @@ export function SkillDetailPage() {
           skillName={skill.displayName}
           enabled={Boolean(user) && namespace !== 'global' && user?.skillHandoverEnabled === true}
         />
+
+        {canManageReviewers && <DesignatedReviewersSection skillId={skill.id} />}
+
+        {canSelfAssignReviewer && <SelfReviewerSection skillId={skill.id} userId={user?.userId} />}
 
         {skill.canManageLifecycle && (
           <Card className="p-5 space-y-3">

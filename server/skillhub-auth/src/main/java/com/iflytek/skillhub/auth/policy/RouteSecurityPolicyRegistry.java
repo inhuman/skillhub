@@ -179,6 +179,10 @@ public class RouteSecurityPolicyRegistry {
             RouteAuthorizationPolicy.authenticated(HttpMethod.GET, "/api/web/suite-bundles/operations/*"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.POST, "/api/web/suite-bundles/operations/*/cancel"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.POST, "/api/web/suite-bundles/operations/*/retry"),
+            RouteAuthorizationPolicy.authenticated(HttpMethod.POST, "/api/v1/skills/id/*/reviewers/self"),
+            RouteAuthorizationPolicy.authenticated(HttpMethod.DELETE, "/api/v1/skills/id/*/reviewers/self"),
+            RouteAuthorizationPolicy.authenticated(HttpMethod.POST, "/api/web/skills/id/*/reviewers/self"),
+            RouteAuthorizationPolicy.authenticated(HttpMethod.DELETE, "/api/web/skills/id/*/reviewers/self"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.DELETE, "/api/v1/skills/id/*"),
             RouteAuthorizationPolicy.roles(HttpMethod.DELETE, "/api/v1/skills/*/*", "SUPER_ADMIN"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.DELETE, "/api/web/skills/id/*"),
@@ -358,6 +362,11 @@ public class RouteSecurityPolicyRegistry {
      * the GitHub repository catalog, team-only automatic publication grants, skill deletion, and
      * custom-credential provisioning endpoints. Ordinary bearer tokens are deliberately rejected
      * on exactly these routes; custom credential filters own their authentication.</p>
+     *
+     * <p>This set is a declaration for tests and documentation; the runtime rejection itself comes
+     * from {@link #API_TOKEN_POLICIES} being default-deny: a token request that matches no policy
+     * answers {@code error.apiToken.endpoint.unsupported}. A route listed here must therefore never
+     * receive an API-token policy.</p>
      */
     private static final Set<String> SESSION_ONLY_ROUTES = Set.of(
             "ANY /api/v1/auth/session/bootstrap",
@@ -382,6 +391,10 @@ public class RouteSecurityPolicyRegistry {
             "POST /api/web/suites/reviews/*/reject",
             "DELETE /api/web/skills/id/*",
             "DELETE /api/web/skills/*/*",
+            "POST /api/v1/skills/id/*/reviewers/self",
+            "DELETE /api/v1/skills/id/*/reviewers/self",
+            "POST /api/web/skills/id/*/reviewers/self",
+            "DELETE /api/web/skills/id/*/reviewers/self",
             "PUT /api/v1/namespaces/*/members/*/team-auto-publication",
             "PUT /api/web/namespaces/*/members/*/team-auto-publication"
     );

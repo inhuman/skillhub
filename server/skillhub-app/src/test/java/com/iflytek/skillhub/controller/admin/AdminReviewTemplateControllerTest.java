@@ -90,6 +90,43 @@ class AdminReviewTemplateControllerTest {
     }
 
     @Test
+    void reviewerManagerListsAssignsAndRevokesReviewers() throws Exception {
+        when(reviewerAssignments.list(30L, "manager-1")).thenReturn(response);
+        when(reviewerAssignments.assign(eq(30L), eq("bob"), eq("manager-1"), any())).thenReturn(response);
+        when(reviewerAssignments.revoke(eq(30L), eq("bob"), eq("manager-1"), any())).thenReturn(response);
+
+        mockMvc.perform(get("/api/v1/admin/review-templates/30/reviewers")
+                        .with(auth("manager-1", "REVIEWER_MANAGER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.skillId").value(30))
+                .andExpect(jsonPath("$.data.reviewers[0].userId").value("bob"));
+
+        mockMvc.perform(post("/api/v1/admin/review-templates/30/reviewers")
+                        .with(auth("manager-1", "REVIEWER_MANAGER"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\":\"bob\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviewers[0].userId").value("bob"));
+
+        mockMvc.perform(delete("/api/v1/admin/review-templates/30/reviewers/bob")
+                        .with(auth("manager-1", "REVIEWER_MANAGER"))
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviewers[0].userId").value("bob"));
+
+        verify(reviewerAssignments).list(30L, "manager-1");
+        verify(reviewerAssignments).assign(eq(30L), eq("bob"), eq("manager-1"), any());
+        verify(reviewerAssignments).revoke(eq(30L), eq("bob"), eq("manager-1"), any());
+    }
+
+    @Test
+    void userManagementRoutesStaySuperAdminOnlyForReviewerManager() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/users").with(auth("manager-1", "REVIEWER_MANAGER")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void nonAdminReviewerRoleCannotManageAssignments() throws Exception {
         mockMvc.perform(get("/api/v1/admin/review-templates/30/reviewers").with(auth("skill-admin", "SKILL_ADMIN")))
                 .andExpect(status().isForbidden());

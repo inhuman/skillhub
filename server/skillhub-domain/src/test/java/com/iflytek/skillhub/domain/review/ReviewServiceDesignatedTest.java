@@ -185,6 +185,35 @@ class ReviewServiceDesignatedTest {
     }
 
     @Test
+    void reviewerManagerWithoutAssignmentCannotApprove() {
+        SkillVersion proposed = pendingVersion(VERSION_ID, "1.1.0");
+        ReviewTask task = pendingTask(BASE_VERSION_ID);
+        when(reviewTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(task));
+        when(skillRepository.findLockedById(SKILL_ID)).thenReturn(Optional.empty());
+        when(assignments.existsBySkillIdAndReviewerUserIdAndStatus(
+                SKILL_ID, "manager", SkillReviewerAssignmentStatus.ACTIVE)).thenReturn(false);
+
+        DomainForbiddenException error = assertThrows(DomainForbiddenException.class,
+                () -> reviewService.approveReview(TASK_ID, "manager", COMMENT, Map.of(), Set.of("REVIEWER_MANAGER")));
+
+        assertEquals("review.no_permission", error.messageCode());
+        verify(reviewTaskRepository, never()).updateStatusWithVersion(anyLong(), any(), any(), any(), anyInt());
+        verify(skillVersionRepository, never()).save(any());
+    }
+
+    @Test
+    void reviewerManagerSeesTaskForOversightWithoutApprovalFlag() {
+        ReviewTask task = pendingTask(BASE_VERSION_ID);
+        when(assignments.existsBySkillIdAndReviewerUserIdAndStatus(
+                SKILL_ID, "manager", SkillReviewerAssignmentStatus.ACTIVE)).thenReturn(false);
+
+        assertTrue(reviewService.canViewReview(task, "manager", namespace.getType(), Map.of(),
+                Set.of("REVIEWER_MANAGER")));
+        assertFalse(reviewService.canReview(task, "manager", namespace.getType(), Map.of(),
+                Set.of("REVIEWER_MANAGER")));
+    }
+
+    @Test
     void revokedReviewerCannotApprovePendingTask() {
         ReviewTask task = pendingTask(BASE_VERSION_ID);
         when(reviewTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(task));

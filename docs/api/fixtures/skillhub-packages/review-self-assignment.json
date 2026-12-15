@@ -1,0 +1,57 @@
+{
+  "contractVersion": 1,
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/web/skills/id/101/reviewers/self",
+      "headers": {
+        "Cookie": "SESSION=<responsible user browser session>",
+        "X-XSRF-TOKEN": "<csrf token>",
+        "Content-Type": "application/json"
+      },
+      "body": {}
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/web/skills/id/101/reviewers/self",
+      "headers": {
+        "Cookie": "SESSION=<responsible user browser session>",
+        "X-XSRF-TOKEN": "<csrf token>"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/skills/id/101/reviewers/self",
+      "headers": {
+        "Cookie": "SESSION=<responsible user browser session>",
+        "X-XSRF-TOKEN": "<csrf token>",
+        "Content-Type": "application/json"
+      },
+      "body": {}
+    }
+  ],
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "code": 0,
+      "msg": "OK",
+      "data": {
+        "skillId": 101,
+        "reviewers": [
+          {
+            "userId": "alice",
+            "displayName": "Alice",
+            "assignedBy": "alice",
+            "assignedAt": "2026-01-03T09:15:00Z"
+          }
+        ]
+      },
+      "timestamp": "2026-01-03T09:15:00Z",
+      "requestId": "req-example-self-reviewer-001"
+    }
+  },
+  "notes": "Positive fixture. The responsible user (isResponsiblePublisher) assigns or revokes only their own reviewer seat through the session-only route; reviewer managers and platform administrators keep the admin routes. The response only ever reports the caller's own seat and uses the same ReviewAssignmentEnvelope as the admin routes; the UI button «Назначить себя ревьювером» calls exactly this web route."
+}

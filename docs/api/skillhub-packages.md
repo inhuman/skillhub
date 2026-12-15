@@ -447,7 +447,9 @@ The `/api/web/reviews/...` routes are equivalent.
   comparison against the published base version (for an assigned reviewer
   without any namespace role as well).
 
-### 4.5 Reviewer assignment (admin session only, `SUPER_ADMIN`)
+### 4.5 Reviewer assignment (session only)
+
+Admin routes (`SUPER_ADMIN` and `REVIEWER_MANAGER` browser sessions):
 
 ```
 GET    /api/v1/admin/review-templates/{skillId}/reviewers
@@ -455,13 +457,37 @@ POST   /api/v1/admin/review-templates/{skillId}/reviewers      body: { "userId":
 DELETE /api/v1/admin/review-templates/{skillId}/reviewers/{userId}
 ```
 
-- Auth: platform admin (`SUPER_ADMIN`) browser session. **Not** available via
-  client API tokens (not even a token with `skill:manage`/`token:manage`):
-  these routes live under the session-only `/api/v1/admin/**` surface.
-- `GET` response `200`, `data`:
+Self-service routes for the responsible user (`isResponsiblePublisher`) of the template:
+
+```
+POST   /api/web/skills/id/{skillId}/reviewers/self             body: {} or { "userId": "<self>" }
+DELETE /api/web/skills/id/{skillId}/reviewers/self
+POST   /api/v1/skills/id/{skillId}/reviewers/self              body: {} or { "userId": "<self>" }
+DELETE /api/v1/skills/id/{skillId}/reviewers/self
+```
+
+- Auth: browser session only. **Not** available via client API tokens (not even
+  a token with `skill:manage`/`token:manage`): the admin routes live under the
+  session-only `/api/v1/admin/**` surface and the self routes are declared in
+  `SESSION_ONLY_ROUTES`, refused with `error.apiToken.endpoint.unsupported` for
+  every token scope. Review/manage authority is never minted into a client
+  token.
+- Admin `GET` response `200`, `data`:
   `{ "skillId": 42, "reviewers": [ { "userId": "alice", "displayName": "Alice", "assignedBy": "carol", "assignedAt": "2026-01-01T00:00:00Z" } ] }`.
-- `POST` adds (or keeps) the reviewer and returns the same shape;
+- Admin `POST` adds (or keeps) the reviewer and returns the same shape;
   `DELETE` removes the reviewer and returns the same shape.
+- Self `POST` assigns the caller as reviewer and `DELETE` revokes the caller;
+  the response has the same `ReviewAssignmentEnvelope` shape and only reports
+  the caller's own seat. Naming any user other than the caller, or calling as
+  a user who is not responsible for the skill, answers `403`. Reviewer managers
+  and platform administrators keep using the admin routes unchanged.
+- The self route mirrors the UI entry point «Назначить себя ревьювером» on the
+  skill page; the same web fixture is used for browser and API scenarios.
+- Revoking the last active reviewer runs the revoke-triggered system
+  auto-publication of the newest pending submission on the current published
+  base (`ReviewDecisionMethod.SYSTEM_AUTOMATIC`, audit
+  `REVIEWER_REVOKED_AUTOPUBLISH`); a concurrent assign under the skill lock
+  wins and prevents it.
 - The list is per template (`skillId`) and applies to the first and every
   subsequent version of that template.
 
@@ -519,8 +545,28 @@ for positive/negative classification and field-set notes.
 | `skillhub.auth.enterprise.ldap.jit-provisioning-enabled` | `SKILLHUB_AUTH_ENTERPRISE_LDAP_JIT_PROVISIONING_ENABLED`, default `true` | Enables first-login provisioning for a verified OpenLDAP assertion, only when LDAP is enabled, the organization is allowlisted, and an active OpenLDAP connection is used. Disable to require manual pre-registration. |
 | `skillhub.auth.enterprise.ldap.stable-identifier-attribute` | `SKILLHUB_AUTH_ENTERPRISE_LDAP_STABLE_IDENTIFIER_ATTRIBUTE`, default `entryUUID` | Directory attribute carrying the stable subject identifier for OpenLDAP connections (for example `ipaUniqueID`). Strictly canonicalized, exactly one value required; `uid`, `mail`, `email`, `userPrincipalName`, `sAMAccountName`, `cn`, `displayName` and `objectGUID` are rejected as substitutes. The AD `objectGUID` branch is unchanged. |
 | `skillhub.auth.enterprise.ldap.allowed-organizations` | `SKILLHUB_AUTH_ENTERPRISE_LDAP_ALLOWED_ORGANIZATIONS` | Organization slug allowlist; JIT and LDAP login are effective only inside it. |
+| `skillhub.auth.enterprise.ldap.group-base-dn` | `SKILLHUB_AUTH_ENTERPRISE_LDAP_GROUP_BASE_DN`, default derived | Base DN searched from the group side when the user entry carries no `memberOf` attribute. Empty derives `cn=groups,...` from a `cn=users,...` user base; when no group base can be derived, only `memberOf` is read and an absent attribute grants no role (fail-closed for the role, never for sign-in). |
+| `skillhub.auth.enterprise.ldap.role-group-entries` | `SKILLHUB_AUTH_ENTERPRISE_LDAP_ROLE_GROUP_ENTRIES` | Semicolon-separated `<group|DN>=<ROLE>` mappings applied at LDAP sign-in. A bare name matches the group's `cn` case-insensitively, a DN matches the whole group DN. A mapped role is written to `user_role_binding` with `grant_source='ldap'` (`V148__role_binding_grant_source.sql`); `SUPER_ADMIN` is rejected, so a directory group can never grant it. |
+
+### Directory groups to persistent roles
+
+With `role-group-entries` configured, each LDAP sign-in reads the group membership inside the
+same `issueSession` transaction and synchronizes the mapped roles before the principal is built.
+Group membership comes from `memberOf` on the user entry; without it, the group side is searched
+with `(|(&(objectClass=groupofnames)(member=<userdn>))(&(objectClass=posixgroup)(memberUid=<uid>)))`
+under the group base. A granted role creates an `ldap`-managed binding; leaving the group removes
+only that role's `ldap`-managed binding on the next sign-in. Manual bindings are never overwritten:
+when a role is granted both manually and by a group, the manual row stays and survives group exit,
+and `PUT /api/v1/admin/users/{userId}/role` manages manual bindings only. Account merge carries the
+bindings' `grant_source`; a manual grant wins over an `ldap`-managed duplicate. Revocation from a
+group applies at the next sign-in or when the server session expires
+(`SERVER_SERVLET_SESSION_TIMEOUT`, default `8h`); per-user session invalidation is not implemented.
+If the directory groups cannot be read at sign-in, the LDAP-managed role is not granted (and a stale
+one is removed), it returns on the next sign-in with a successful group read, and the sign-in itself
+still succeeds.
 
 Reviewer assignment is performed by the platform administrator role
 (`SUPER_ADMIN`) through `/api/v1/admin/review-templates/{skillId}/reviewers`.
 The schema additions are in `V146__template_reviewer_assignments.sql`
-(`skill_reviewer_assignment` table and `review_task.base_version_id`).
+(`skill_reviewer_assignment` table and `review_task.base_version_id`) and
+`V148__role_binding_grant_source.sql` (`user_role_binding.grant_source`).

@@ -68,6 +68,7 @@ public class EnterpriseLdapAuthService {
     private final LoginConnectionRepository connectionRows;
     private final LdapAccessProperties ldapAccess;
     private final LdapDirectoryClient directory;
+    private final LdapRoleSyncService roleSync;
     private final ObjectProvider<EnterpriseIdentityAssociationService> associations;
     private final ExternalIdentityRepository identities;
     private final OrganizationRepository organizations;
@@ -86,6 +87,7 @@ public class EnterpriseLdapAuthService {
 
     public EnterpriseLdapAuthService(EnterpriseLdapConnectionService connections, LoginConnectionRepository connectionRows,
                                      LdapAccessProperties ldapAccess, LdapDirectoryClient directory,
+                                     LdapRoleSyncService roleSync,
                                      ObjectProvider<EnterpriseIdentityAssociationService> associations,
                                      ExternalIdentityRepository identities, OrganizationRepository organizations,
                                      OrganizationMembershipRepository memberships, UserAccountRepository accounts,
@@ -98,6 +100,7 @@ public class EnterpriseLdapAuthService {
         this.connectionRows = connectionRows;
         this.ldapAccess = ldapAccess;
         this.directory = directory;
+        this.roleSync = roleSync;
         this.associations = associations;
         this.identities = identities;
         this.organizations = organizations;
@@ -134,7 +137,7 @@ public class EnterpriseLdapAuthService {
                     : associationService.associateLdapWithAuthorityCheck(
                             assertion, identity.email(), () -> connections.lockCurrent(active));
             throttle.resetIdentifier(THROTTLE_CATEGORY, identifier);
-            issueSession(active, association, request);
+            issueSession(active, association, identity.loginName(), request);
         } catch (EnterpriseIdentityAssociationException rejected) {
             if (rejected.getFailure() == EnterpriseIdentityAssociationFailure.EXPLICIT_LINK_REQUIRED) {
                 throw new AuthFlowException(HttpStatus.CONFLICT, "error.auth.enterprise.ldapLinkRequired");
@@ -163,7 +166,7 @@ public class EnterpriseLdapAuthService {
     }
 
     private void issueSession(ActiveConnection active, EnterpriseIdentityAssociation association,
-                              HttpServletRequest request) {
+                              String loginName, HttpServletRequest request) {
         boolean[] sessionStarted = {false};
         try {
             transactions.executeWithoutResult(transaction -> {
@@ -182,6 +185,7 @@ public class EnterpriseLdapAuthService {
                                 && account.getId().equals(binding.getUserId())).isEmpty()) {
                     throw loginUnavailable();
                 }
+                roleSync.sync(account.getId(), active.configuration(), () -> connections.secret(active), loginName);
                 Set<String> platformRoles = new HashSet<>();
                 roles.findByUserId(account.getId()).forEach(role -> platformRoles.add(role.getRole().getCode()));
                 var principal = new PlatformPrincipal(account.getId(), account.getDisplayName(), account.getEmail(),

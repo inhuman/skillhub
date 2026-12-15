@@ -83,6 +83,7 @@ class EnterpriseLdapAuthServiceTest {
 
     private final EnterpriseLdapConnectionService connections = mock(EnterpriseLdapConnectionService.class);
     private final LdapDirectoryClient directory = mock(LdapDirectoryClient.class);
+    private final LdapRoleSyncService roleSync = mock(LdapRoleSyncService.class);
     private final EnterpriseIdentityAssociationService associations = mock(EnterpriseIdentityAssociationService.class);
     private final OrganizationRepository organizations = mock(OrganizationRepository.class);
     private final OrganizationMembershipRepository memberships = mock(OrganizationMembershipRepository.class);
@@ -113,7 +114,7 @@ class EnterpriseLdapAuthServiceTest {
         access.setAllowedOrganizations(Set.of("acme"));
         var beans = new StaticListableBeanFactory(Map.of("enterpriseIdentityAssociationService", associations));
         service = new EnterpriseLdapAuthService(connections, mock(LoginConnectionRepository.class), access, directory,
-                beans.getBeanProvider(EnterpriseIdentityAssociationService.class), identities,
+                roleSync, beans.getBeanProvider(EnterpriseIdentityAssociationService.class), identities,
                 organizations, memberships, accounts, mock(UserRoleBindingRepository.class),
                 sessions, origins, localAuth,
                 mock(AuthFailureThrottleService.class), redis, new ObjectMapper().registerModule(new JavaTimeModule()),

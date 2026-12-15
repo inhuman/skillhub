@@ -86,6 +86,7 @@ class EnterpriseLdapJitLoginTest {
 
     private final EnterpriseLdapConnectionService connections = mock(EnterpriseLdapConnectionService.class);
     private final LdapDirectoryClient directory = mock(LdapDirectoryClient.class);
+    private final LdapRoleSyncService roleSync = mock(LdapRoleSyncService.class);
     private final EnterpriseIdentityAssociationService associations = mock(EnterpriseIdentityAssociationService.class);
     private final OrganizationRepository organizations = mock(OrganizationRepository.class);
     private final OrganizationMembershipRepository memberships = mock(OrganizationMembershipRepository.class);
@@ -107,7 +108,7 @@ class EnterpriseLdapJitLoginTest {
         access.setAllowedOrganizations(Set.of("acme"));
         var beans = new StaticListableBeanFactory(Map.of("enterpriseIdentityAssociationService", associations));
         service = new EnterpriseLdapAuthService(connections, mock(LoginConnectionRepository.class), access, directory,
-                beans.getBeanProvider(EnterpriseIdentityAssociationService.class), identities,
+                roleSync, beans.getBeanProvider(EnterpriseIdentityAssociationService.class), identities,
                 organizations, memberships, accounts, roles, sessions, origins, mock(LocalAuthService.class),
                 throttle, mock(StringRedisTemplate.class), new ObjectMapper().registerModule(new JavaTimeModule()),
                 mock(PlatformTransactionManager.class), Clock.fixed(NOW, ZoneOffset.UTC),
@@ -151,6 +152,10 @@ class EnterpriseLdapJitLoginTest {
         verify(connections, org.mockito.Mockito.atLeastOnce()).lockCurrent(SNAPSHOT);
         verify(associations, never()).associateLdapWithAuthorityCheck(any(), any(), any());
         verify(throttle).resetIdentifier("enterprise-ldap", "public-handle:alice");
+        verify(roleSync).sync(eq(USER), eq(OPENLDAP), any(), eq("alice"));
+        var order = org.mockito.Mockito.inOrder(roleSync, roles);
+        order.verify(roleSync).sync(eq(USER), eq(OPENLDAP), any(), eq("alice"));
+        order.verify(roles).findByUserId(USER);
         verify(sessions).establishSession(any(PlatformPrincipal.class), eq(request));
         verify(origins).recordLdap(eq(request.getSession().getId()), eq(USER), eq(organization),
                 any(OrganizationMembership.class), eq(CONNECTION), eq("revision-1"),

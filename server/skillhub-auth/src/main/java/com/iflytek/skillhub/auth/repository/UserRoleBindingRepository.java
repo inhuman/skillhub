@@ -17,4 +17,6 @@ public interface UserRoleBindingRepository extends JpaRepository<UserRoleBinding
     List<UserRoleBinding> findByRole_Code(String roleCode);
     List<UserRoleBinding> findByRole_CodeIn(Collection<String> roleCodes);
     long deleteByUserId(String userId);
+    long deleteByUserIdAndGrantSource(String userId, String grantSource);
+    long deleteByUserIdAndRole_CodeAndGrantSource(String userId, String roleCode, String grantSource);
 }

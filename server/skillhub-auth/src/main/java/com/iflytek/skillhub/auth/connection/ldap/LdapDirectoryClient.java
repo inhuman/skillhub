@@ -11,6 +11,7 @@ import com.unboundid.ldap.sdk.Filter;
 import com.unboundid.ldap.sdk.LDAPConnection;
 import com.unboundid.ldap.sdk.LDAPConnectionOptions;
 import com.unboundid.ldap.sdk.LDAPException;
+import com.unboundid.ldap.sdk.RDN;
 import com.unboundid.ldap.sdk.ResultCode;
 import com.unboundid.ldap.sdk.SearchRequest;
 import com.unboundid.ldap.sdk.SearchResultEntry;
@@ -31,8 +32,10 @@ import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateParsingException;
 import java.security.cert.X509Certificate;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -51,6 +54,9 @@ public class LdapDirectoryClient {
     private static final int SEARCH_TIMEOUT_SECONDS = 2;
     private static final int RESPONSE_TIMEOUT_MILLIS = 3000;
     private static final int MAX_MESSAGE_BYTES = 256 * 1024;
+    private static final int MAX_GROUP_ENTRIES = 100;
+    private static final String MEMBER_OF_ATTRIBUTE = "memberOf";
+    private static final String NO_ATTRIBUTES = "1.1";
     private static final int MAX_CONCURRENT_REQUESTS = 8;
     private static final int MAX_CONCURRENT_PER_AUTHORITY = 2;
     private static final int MAX_LOGIN_LENGTH = 512;
@@ -98,6 +104,91 @@ public class LdapDirectoryClient {
         requireLoginName(loginName);
         return withServiceConnection(configuration, servicePassword,
                 service -> findIdentity(service, configuration, loginName).identity());
+    }
+
+    /**
+     * Reads directory group DNs for a user entry. {@code memberOf} is authoritative; without it the
+     * group side is searched only when a group base is configured or can be derived from the user base.
+     * Every failure is reported as {@link LdapDirectoryException} so callers can fail closed for roles.
+     */
+    public Set<String> groups(
+            LdapConnectionConfiguration configuration, String servicePassword, String loginName) {
+        requireLoginName(loginName);
+        return withServiceConnection(configuration, servicePassword, service -> {
+            DirectoryEntry user = findIdentityEntry(service, configuration, loginName);
+            String[] memberOf = user.entry().getAttributeValues(MEMBER_OF_ATTRIBUTE);
+            if (memberOf != null && memberOf.length > 0) {
+                Set<String> memberGroups = new LinkedHashSet<>();
+                for (String value : memberOf) {
+                    memberGroups.add(parsedGroupDn(value).toNormalizedString());
+                }
+                return Set.copyOf(memberGroups);
+            }
+            String groupBase = groupBase(configuration);
+            if (groupBase == null) {
+                return Set.of();
+            }
+            return searchGroups(service, user.match().dn(), groupBase, loginName);
+        });
+    }
+
+    private Set<String> searchGroups(LDAPConnection connection, DN userDn, String groupBase, String loginName) {
+        Filter filter = Filter.createORFilter(
+                Filter.createANDFilter(Filter.createEqualityFilter("objectClass", "groupofnames"),
+                        Filter.createEqualityFilter("member", userDn.toString())),
+                Filter.createANDFilter(Filter.createEqualityFilter("objectClass", "posixgroup"),
+                        Filter.createEqualityFilter("memberUid", loginName)));
+        GroupEntries groups = new GroupEntries(MAX_GROUP_ENTRIES);
+        SearchRequest request = new SearchRequest(groups, groupBase, SearchScope.SUB, DereferencePolicy.NEVER,
+                MAX_GROUP_ENTRIES, SEARCH_TIMEOUT_SECONDS, false, filter, NO_ATTRIBUTES);
+        try {
+            connection.search(request);
+        } catch (LDAPException exception) {
+            throw classifyDirectoryFailure(exception.getResultCode());
+        }
+        if (groups.limitExceeded) {
+            throw new LdapDirectoryException(UNAVAILABLE);
+        }
+        DN base = parsedDn(groupBase);
+        Set<String> matched = new LinkedHashSet<>();
+        for (String dn : groups.distinguishedNames) {
+            DN parsed = parsedGroupDn(dn);
+            if (parsed.isDescendantOf(base, true)) {
+                matched.add(parsed.toNormalizedString());
+            }
+        }
+        return Set.copyOf(matched);
+    }
+
+    private String groupBase(LdapConnectionConfiguration configuration) {
+        String configured = accessProperties.getGroupBaseDn();
+        if (configured != null) {
+            return configured;
+        }
+        DN base = parsedDn(configuration.baseDn());
+        RDN rdn = base.getRDN();
+        String[] names = rdn.getAttributeNames();
+        String[] values = rdn.getAttributeValues();
+        if (names.length != 1 || values.length != 1
+                || !"cn".equalsIgnoreCase(names[0]) || !"users".equalsIgnoreCase(values[0])) {
+            return null;
+        }
+        DN parent = base.getParent();
+        if (parent == null || parent.isNullDN()) {
+            return null;
+        }
+        return new DN(new RDN("cn", "groups"), parent).toString();
+    }
+
+    private static DN parsedGroupDn(String value) {
+        if (value == null || value.isBlank()) {
+            throw new LdapDirectoryException(UNAVAILABLE);
+        }
+        DN dn = parsedDn(value);
+        if (dn.isNullDN()) {
+            throw new LdapDirectoryException(UNAVAILABLE);
+        }
+        return dn;
     }
 
     public LdapDirectoryIdentity authenticate(
@@ -178,6 +269,11 @@ public class LdapDirectoryClient {
 
     private DirectoryMatch findIdentity(
             LDAPConnection service, LdapConnectionConfiguration configuration, String loginName) {
+        return findIdentityEntry(service, configuration, loginName).match();
+    }
+
+    private DirectoryEntry findIdentityEntry(
+            LDAPConnection service, LdapConnectionConfiguration configuration, String loginName) {
         boolean openLdap = configuration.directoryType() == LdapDirectoryType.OPENLDAP;
         Filter filter = Filter.createANDFilter(openLdap ? OPENLDAP_ENTRIES : AD_USERS,
                 Filter.createEqualityFilter(configuration.loginAttribute(), loginName));
@@ -185,9 +281,10 @@ public class LdapDirectoryClient {
                 ? accessProperties.getStableIdentifierAttribute() : "objectGUID";
         SearchResultEntry entry = search(service, configuration.baseDn(), SearchScope.SUB, filter,
                 openLdap
-                        ? new String[]{subjectAttribute, OPENLDAP_ACCOUNT_LOCK_ATTRIBUTE, "displayName", "mail"}
-                        : new String[]{subjectAttribute, "displayName", "mail"});
-        return match(entry, configuration, loginName, openLdap, subjectAttribute);
+                        ? new String[]{subjectAttribute, OPENLDAP_ACCOUNT_LOCK_ATTRIBUTE, "displayName", "mail",
+                                MEMBER_OF_ATTRIBUTE}
+                        : new String[]{subjectAttribute, "displayName", "mail", MEMBER_OF_ATTRIBUTE});
+        return new DirectoryEntry(match(entry, configuration, loginName, openLdap, subjectAttribute), entry);
     }
 
     private DirectoryMatch match(SearchResultEntry entry, LdapConnectionConfiguration configuration,
@@ -417,10 +514,36 @@ public class LdapDirectoryClient {
         }
     }
 
+    private record DirectoryEntry(DirectoryMatch match, SearchResultEntry entry) { }
+
     private record DirectoryMatch(DN dn, LdapDirectoryIdentity identity) {
         @Override
         public String toString() {
             return "DirectoryMatch[redacted]";
+        }
+    }
+
+    private static final class GroupEntries implements SearchResultListener {
+        private final int limit;
+        private final Set<String> distinguishedNames = new LinkedHashSet<>();
+        private boolean limitExceeded;
+
+        private GroupEntries(int limit) {
+            this.limit = limit;
+        }
+
+        @Override
+        public void searchEntryReturned(SearchResultEntry received) {
+            if (distinguishedNames.size() >= limit && !distinguishedNames.contains(received.getDN())) {
+                limitExceeded = true;
+                return;
+            }
+            distinguishedNames.add(received.getDN());
+        }
+
+        @Override
+        public void searchReferenceReturned(SearchResultReference reference) {
+            throw new LdapDirectoryException(UNAVAILABLE);
         }
     }
 

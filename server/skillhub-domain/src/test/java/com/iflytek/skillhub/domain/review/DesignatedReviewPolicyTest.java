@@ -60,6 +60,21 @@ class DesignatedReviewPolicyTest {
     }
 
     @Test
+    void reviewerManagerMayManageReviewersAndGetsOversightButNotApproval() {
+        assertTrue(policy.isReviewerManager(Set.of("REVIEWER_MANAGER")));
+        assertFalse(policy.isReviewerManager(Set.of("SUPER_ADMIN")));
+        assertFalse(policy.isAdmin(Set.of("REVIEWER_MANAGER")));
+        assertTrue(policy.isOversight(Set.of("REVIEWER_MANAGER")));
+
+        policy.assertCanManageReviewers(Set.of("REVIEWER_MANAGER"));
+        policy.assertCanManageReviewers(Set.of("SUPER_ADMIN"));
+
+        DomainForbiddenException denied = assertThrows(DomainForbiddenException.class,
+                () -> policy.assertCanManageReviewers(Set.of("SKILL_ADMIN")));
+        assertEquals("review.reviewer.adminOnly", denied.messageCode());
+    }
+
+    @Test
     void assignCreatesActiveReviewerAndIsIdempotent() {
         when(assignments.findBySkillIdAndReviewerUserId(SKILL_ID, REVIEWER)).thenReturn(Optional.empty());
 
