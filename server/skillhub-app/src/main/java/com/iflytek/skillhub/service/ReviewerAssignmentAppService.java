@@ -69,6 +69,8 @@ public class ReviewerAssignmentAppService {
                                               AuditRequestContext auditContext) {
         requireAdmin(actorId);
         requireSkill(skillId);
+        // Serializes the assignment list with a concurrent publish/revoke of the same Skill.
+        lockSkill(skillId);
         String reviewer = requireReviewerUserId(reviewerUserId);
         if (accounts.findById(reviewer).isEmpty()) {
             throw new DomainNotFoundException("error.admin.user.notFound", reviewer);
@@ -85,6 +87,8 @@ public class ReviewerAssignmentAppService {
                                               AuditRequestContext auditContext) {
         requireAdmin(actorId);
         requireSkill(skillId);
+        // Serializes the assignment list with a concurrent publish/assign of the same Skill.
+        lockSkill(skillId);
         String reviewer = requireReviewerUserId(reviewerUserId);
         if (!policy.revoke(skillId, reviewer, actorId, clock.instant())) {
             throw new DomainNotFoundException("review.reviewer.notFound", reviewer);
@@ -103,6 +107,11 @@ public class ReviewerAssignmentAppService {
         if (skillId == null || skills.findById(skillId).isEmpty()) {
             throw new DomainNotFoundException("error.skill.notFound", skillId);
         }
+    }
+
+    private void lockSkill(Long skillId) {
+        skills.findLockedById(skillId)
+                .orElseThrow(() -> new DomainNotFoundException("error.skill.notFound", skillId));
     }
 
     private String requireReviewerUserId(String reviewerUserId) {

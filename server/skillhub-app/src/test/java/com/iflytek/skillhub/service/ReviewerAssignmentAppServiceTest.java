@@ -54,6 +54,7 @@ class ReviewerAssignmentAppServiceTest {
     @BeforeEach
     void defaults() {
         org.mockito.Mockito.lenient().when(skills.findById(SKILL_ID)).thenReturn(Optional.of(mock(Skill.class)));
+        org.mockito.Mockito.lenient().when(skills.findLockedById(SKILL_ID)).thenReturn(Optional.of(mock(Skill.class)));
         org.mockito.Mockito.lenient().when(rbac.getUserRoleCodes(ADMIN)).thenReturn(Set.of("SUPER_ADMIN"));
         org.mockito.Mockito.lenient().when(rbac.getUserRoleCodes("skill-admin")).thenReturn(Set.of("SKILL_ADMIN"));
         org.mockito.Mockito.lenient().when(rbac.getUserRoleCodes("user")).thenReturn(Set.of("USER"));

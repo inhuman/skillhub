@@ -14,7 +14,9 @@ import com.iflytek.skillhub.domain.security.SecurityScanService;
 import com.iflytek.skillhub.domain.review.DesignatedReviewPolicy;
 import com.iflytek.skillhub.domain.review.ReviewTask;
 import com.iflytek.skillhub.domain.review.ReviewTaskRepository;
+import com.iflytek.skillhub.domain.review.SkillReviewerAssignment;
 import com.iflytek.skillhub.domain.review.SkillReviewerAssignmentRepository;
+import com.iflytek.skillhub.domain.review.SkillReviewerAssignmentStatus;
 import com.iflytek.skillhub.domain.review.TeamAutoPublicationPolicy;
 import com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException;
 import com.iflytek.skillhub.domain.shared.exception.DomainConflictException;
@@ -2511,18 +2513,298 @@ class SkillPublishServiceTest {
     // --- designated-reviewer mode and edit proposals -----------------------------------------
 
     private DesignatedReviewPolicy designatedPolicy() {
-        return new DesignatedReviewPolicy(mock(SkillReviewerAssignmentRepository.class),
-                skillVersionRepository, skillRepository, true);
+        return designatedPolicy(mock(SkillReviewerAssignmentRepository.class));
+    }
+
+    private DesignatedReviewPolicy designatedPolicy(SkillReviewerAssignmentRepository assignments) {
+        return new DesignatedReviewPolicy(assignments, skillVersionRepository, skillRepository, true);
+    }
+
+    private SkillReviewerAssignment activeAssignment(Long skillId) {
+        return new SkillReviewerAssignment(skillId, "reviewer", "admin",
+                Instant.parse("2026-05-02T10:00:00Z"));
+    }
+
+    private SkillVersion publishedBase(Long skillId, Long versionId, String version) throws Exception {
+        SkillVersion base = new SkillVersion(skillId, version, "owner");
+        setId(base, versionId);
+        base.setStatus(SkillVersionStatus.PUBLISHED);
+        base.setPublishedAt(Instant.parse("2026-05-01T10:00:00Z"));
+        return base;
+    }
+
+    @Test
+    void designatedModeReviewerLessNewSkillSessionPublishesImmediately() throws Exception {
+        service.setDesignatedReviewPolicy(designatedPolicy(mock(SkillReviewerAssignmentRepository.class)));
+        NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
+        stubTeamPublish(member, null, "1.0.0");
+        when(skillVersionRepository.findBySkillIdAndVersion(anyLong(), eq("1.0.0"))).thenReturn(Optional.empty());
+
+        SkillPublishService.PublishResult result = service.publishFromEntries(
+                "team", teamEntries("1.0.0"), "publisher", SkillVisibility.PUBLIC, Set.of());
+
+        assertEquals(SkillVersionStatus.PUBLISHED, result.version().getStatus());
+        assertEquals(Instant.now(CLOCK), result.version().getPublishedAt());
+        assertEquals(10L, result.version().getId());
+        verify(skillRepository, atLeastOnce()).save(argThat(saved ->
+                saved.getLatestVersionId() != null && saved.getLatestVersionId().equals(10L)));
+        verify(reviewTaskRepository, never()).save(any(ReviewTask.class));
+        verify(eventPublisher).publishEvent(any(SkillPublishedEvent.class));
+    }
+
+    @Test
+    void designatedModeReviewerLessSkillSubmitTokenPublishesImmediately() throws Exception {
+        service.setDesignatedReviewPolicy(designatedPolicy(mock(SkillReviewerAssignmentRepository.class)));
+        NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
+        stubTeamPublish(member, null, "1.0.0");
+        when(skillVersionRepository.findBySkillIdAndVersion(anyLong(), eq("1.0.0"))).thenReturn(Optional.empty());
+
+        SkillPublishService.PublishResult result = service.publishCandidateFromEntries(
+                "team", teamEntries("1.0.0"), "publisher", SkillVisibility.PUBLIC, Set.of(), false,
+                null, null, null, false, Set.of("skill:submit"));
+
+        assertEquals(SkillVersionStatus.PUBLISHED, result.version().getStatus());
+        verify(skillRepository, atLeastOnce()).save(argThat(saved ->
+                saved.getLatestVersionId() != null && saved.getLatestVersionId().equals(10L)));
+        verify(reviewTaskRepository, never()).save(any(ReviewTask.class));
+        verify(eventPublisher).publishEvent(any(SkillPublishedEvent.class));
+    }
+
+    @Test
+    void designatedModeReadOnlyTokenDoesNotAutoPublishReviewerLessSkill() throws Exception {
+        service.setDesignatedReviewPolicy(designatedPolicy(mock(SkillReviewerAssignmentRepository.class)));
+        NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
+        stubTeamPublish(member, null, "1.0.0");
+        when(skillVersionRepository.findBySkillIdAndVersion(anyLong(), eq("1.0.0"))).thenReturn(Optional.empty());
+
+        SkillPublishService.PublishResult result = service.publishCandidateFromEntries(
+                "team", teamEntries("1.0.0"), "publisher", SkillVisibility.PUBLIC, Set.of(), false,
+                null, null, null, false, Set.of("skill:read"));
+
+        assertEquals(SkillVersionStatus.PENDING_REVIEW, result.version().getStatus());
+        verify(reviewTaskRepository).save(any(ReviewTask.class));
+        verify(eventPublisher, never()).publishEvent(any(SkillPublishedEvent.class));
+    }
+
+    @Test
+    void designatedModeActiveReviewerKeepsNewVersionPendingAndDoesNotMoveLatest() throws Exception {
+        SkillReviewerAssignmentRepository assignments = mock(SkillReviewerAssignmentRepository.class);
+        service.setDesignatedReviewPolicy(designatedPolicy(assignments));
+        NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
+        Skill existing = new Skill(1L, "sample", "publisher", SkillVisibility.PUBLIC);
+        setId(existing, 7L);
+        existing.setLatestVersionId(70L);
+        SkillVersion base = publishedBase(7L, 70L, "1.0.0");
+        stubTeamPublish(member, existing, "1.0.1");
+        when(assignments.findBySkillIdAndStatusOrderByAssignedAtAscIdAsc(
+                7L, SkillReviewerAssignmentStatus.ACTIVE)).thenReturn(List.of(activeAssignment(7L)));
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of(base));
+        when(skillVersionRepository.findBySkillIdAndVersion(7L, "1.0.1")).thenReturn(Optional.empty());
+
+        SkillPublishService.PublishResult result = service.publishFromEntries(
+                "team", teamEntries("1.0.1"), "publisher", SkillVisibility.PUBLIC, Set.of());
+
+        assertEquals(SkillVersionStatus.PENDING_REVIEW, result.version().getStatus());
+        assertEquals(70L, existing.getLatestVersionId());
+        verify(reviewTaskRepository).save(any(ReviewTask.class));
+        verify(eventPublisher, never()).publishEvent(any(SkillPublishedEvent.class));
+        verify(eventPublisher).publishEvent(any(ReviewSubmittedEvent.class));
+    }
+
+    @Test
+    void designatedModeAdminWithoutAssignmentDoesNotPublishReviewerBearingSkill() throws Exception {
+        SkillReviewerAssignmentRepository assignments = mock(SkillReviewerAssignmentRepository.class);
+        service.setDesignatedReviewPolicy(designatedPolicy(assignments));
+        NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
+        Skill existing = new Skill(1L, "sample", "publisher", SkillVisibility.PUBLIC);
+        setId(existing, 7L);
+        existing.setLatestVersionId(70L);
+        SkillVersion base = publishedBase(7L, 70L, "1.0.0");
+        stubTeamPublish(member, existing, "1.0.1");
+        when(assignments.findBySkillIdAndStatusOrderByAssignedAtAscIdAsc(
+                7L, SkillReviewerAssignmentStatus.ACTIVE)).thenReturn(List.of(activeAssignment(7L)));
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of(base));
+        when(skillVersionRepository.findBySkillIdAndVersion(7L, "1.0.1")).thenReturn(Optional.empty());
+
+        SkillPublishService.PublishResult result = service.publishFromEntries(
+                "team", teamEntries("1.0.1"), "publisher", SkillVisibility.PUBLIC, Set.of("SUPER_ADMIN"));
+
+        assertEquals(SkillVersionStatus.PENDING_REVIEW, result.version().getStatus());
+        assertEquals(70L, existing.getLatestVersionId());
+        verify(eventPublisher, never()).publishEvent(any(SkillPublishedEvent.class));
+    }
+
+    @Test
+    void designatedModeReviewerLessSinglePublishedSkillIsUpdatedBySlugOnlyPublish() throws Exception {
+        service.setDesignatedReviewPolicy(designatedPolicy(mock(SkillReviewerAssignmentRepository.class)));
+        NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
+        Skill foreign = new Skill(1L, "sample", "someone-else", SkillVisibility.PUBLIC);
+        setId(foreign, 7L);
+        foreign.setLatestVersionId(70L);
+        SkillVersion base = publishedBase(7L, 70L, "1.0.0");
+        stubTeamPublish(member, null, "1.0.1");
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "sample")).thenReturn(List.of(foreign));
+        when(skillRepository.findByNamespaceIdAndSlugAndOwnerId(1L, "sample", "publisher"))
+                .thenReturn(Optional.empty());
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of(base));
+        when(skillVersionRepository.findBySkillIdAndVersion(7L, "1.0.1")).thenReturn(Optional.empty());
+
+        SkillPublishService.PublishResult result = service.publishFromEntries(
+                "team", teamEntries("1.0.1"), "publisher", SkillVisibility.PUBLIC, Set.of());
+
+        assertEquals(7L, result.skillId());
+        assertFalse(result.newSkill());
+        assertEquals(SkillVersionStatus.PUBLISHED, result.version().getStatus());
+        assertEquals(10L, foreign.getLatestVersionId());
+        assertEquals(SkillVersionStatus.PUBLISHED, base.getStatus());
+        verify(skillVersionRepository, never()).save(base);
+        verify(skillRepository).save(foreign);
+        verify(reviewTaskRepository, never()).save(any(ReviewTask.class));
+    }
+
+    @Test
+    void designatedModeForeignPrivatePublishedSkillIsNotAdoptable() throws Exception {
+        service.setDesignatedReviewPolicy(designatedPolicy(mock(SkillReviewerAssignmentRepository.class)));
+        NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
+        Skill foreign = new Skill(1L, "sample", "someone-else", SkillVisibility.PRIVATE);
+        setId(foreign, 7L);
+        foreign.setLatestVersionId(70L);
+        SkillVersion base = publishedBase(7L, 70L, "1.0.0");
+        stubTeamPublish(member, null, "1.0.1");
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "sample")).thenReturn(List.of(foreign));
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of(base));
+
+        DomainBadRequestException conflict = assertThrows(DomainBadRequestException.class,
+                () -> service.publishFromEntries(
+                        "team", teamEntries("1.0.1"), "publisher", SkillVisibility.PRIVATE, Set.of()));
+        assertEquals("error.skill.publish.nameConflict.private", conflict.messageCode());
+
+        DomainForbiddenException selected = assertThrows(DomainForbiddenException.class,
+                () -> service.publishFromEntries(
+                        "team", teamEntries("1.0.1"), "publisher", SkillVisibility.PRIVATE, Set.of(),
+                        true, null, null, null, false, 7L));
+        assertEquals("error.skill.access.denied", selected.messageCode());
+        verify(skillVersionRepository, never()).save(any(SkillVersion.class));
+    }
+
+    @Test
+    void designatedModeForeignReviewerBearingPublishedSkillIsNotAdoptable() throws Exception {
+        SkillReviewerAssignmentRepository assignments = mock(SkillReviewerAssignmentRepository.class);
+        service.setDesignatedReviewPolicy(designatedPolicy(assignments));
+        NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
+        Skill foreign = new Skill(1L, "sample", "someone-else", SkillVisibility.PUBLIC);
+        setId(foreign, 7L);
+        foreign.setLatestVersionId(70L);
+        SkillVersion base = publishedBase(7L, 70L, "1.0.0");
+        stubTeamPublish(member, null, "1.0.1");
+        when(assignments.findBySkillIdAndStatusOrderByAssignedAtAscIdAsc(
+                7L, SkillReviewerAssignmentStatus.ACTIVE)).thenReturn(List.of(activeAssignment(7L)));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "sample")).thenReturn(List.of(foreign));
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of(base));
+
+        DomainBadRequestException conflict = assertThrows(DomainBadRequestException.class,
+                () -> service.publishFromEntries(
+                        "team", teamEntries("1.0.1"), "publisher", SkillVisibility.PUBLIC, Set.of()));
+        assertEquals("error.skill.publish.nameConflict", conflict.messageCode());
+
+        DomainForbiddenException selected = assertThrows(DomainForbiddenException.class,
+                () -> service.publishFromEntries(
+                        "team", teamEntries("1.0.1"), "publisher", SkillVisibility.PUBLIC, Set.of(),
+                        true, null, null, null, false, 7L));
+        assertEquals("error.skill.access.denied", selected.messageCode());
+        verify(skillVersionRepository, never()).save(any(SkillVersion.class));
+    }
+
+    @Test
+    void designatedModeExplicitIdUpdatesForeignKeylessLessPublishedSkill() throws Exception {
+        service.setDesignatedReviewPolicy(designatedPolicy(mock(SkillReviewerAssignmentRepository.class)));
+        NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
+        Skill foreign = new Skill(1L, "sample", "someone-else", SkillVisibility.PUBLIC);
+        setId(foreign, 7L);
+        foreign.setLatestVersionId(70L);
+        SkillVersion base = publishedBase(7L, 70L, "1.0.0");
+        stubTeamPublish(member, null, "1.0.1");
+        when(skillRepository.findByNamespaceIdAndSlug(1L, "sample")).thenReturn(List.of(foreign));
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of(base));
+        when(skillVersionRepository.findBySkillIdAndVersion(7L, "1.0.1")).thenReturn(Optional.empty());
+
+        SkillPublishService.PublishResult result = service.publishFromEntries(
+                "team", teamEntries("1.0.1"), "publisher", SkillVisibility.PUBLIC, Set.of(),
+                true, null, null, null, false, 7L);
+
+        assertEquals(7L, result.skillId());
+        assertFalse(result.newSkill());
+        assertEquals(SkillVersionStatus.PUBLISHED, result.version().getStatus());
+        assertEquals(10L, foreign.getLatestVersionId());
+        assertEquals(SkillVersionStatus.PUBLISHED, base.getStatus());
+        verify(skillVersionRepository, never()).save(base);
+    }
+
+    @Test
+    void designatedModeRechecksReviewersUnderSkillLockBeforePublishing() throws Exception {
+        SkillReviewerAssignmentRepository assignments = mock(SkillReviewerAssignmentRepository.class);
+        service.setDesignatedReviewPolicy(designatedPolicy(assignments));
+        NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
+        Skill existing = new Skill(1L, "sample", "publisher", SkillVisibility.PUBLIC);
+        setId(existing, 7L);
+        existing.setLatestVersionId(70L);
+        SkillVersion base = publishedBase(7L, 70L, "1.0.0");
+        stubTeamPublish(member, existing, "1.0.1");
+        when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
+                .thenReturn(List.of(base));
+        when(skillVersionRepository.findBySkillIdAndVersion(7L, "1.0.1")).thenReturn(Optional.empty());
+        // The reviewer list is read only after the Skill row lock is held, so a concurrent assign
+        // that committed just before the lock is guaranteed to be visible to this publish.
+        when(assignments.findBySkillIdAndStatusOrderByAssignedAtAscIdAsc(
+                7L, SkillReviewerAssignmentStatus.ACTIVE)).thenReturn(List.of(activeAssignment(7L)));
+        when(skillRepository.findLockedById(7L)).thenReturn(Optional.of(existing));
+
+        SkillPublishService.PublishResult result = service.publishFromEntries(
+                "team", teamEntries("1.0.1"), "publisher", SkillVisibility.PUBLIC, Set.of());
+
+        assertEquals(SkillVersionStatus.PENDING_REVIEW, result.version().getStatus());
+        assertEquals(70L, existing.getLatestVersionId());
+        InOrder ordered = inOrder(skillRepository, assignments);
+        ordered.verify(skillRepository).findLockedById(7L);
+        ordered.verify(assignments).findBySkillIdAndStatusOrderByAssignedAtAscIdAsc(
+                7L, SkillReviewerAssignmentStatus.ACTIVE);
+        verify(eventPublisher, never()).publishEvent(any(SkillPublishedEvent.class));
+        verify(reviewTaskRepository).save(any(ReviewTask.class));
+    }
+
+    @Test
+    void designatedModeDisabledKeepsUpstreamReviewBehaviour() throws Exception {
+        service.setDesignatedReviewPolicy(new DesignatedReviewPolicy(
+                mock(SkillReviewerAssignmentRepository.class), skillVersionRepository, skillRepository, false));
+        NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
+        stubTeamPublish(member, null, "1.0.0");
+        when(skillVersionRepository.findBySkillIdAndVersion(anyLong(), eq("1.0.0"))).thenReturn(Optional.empty());
+
+        SkillPublishService.PublishResult result = service.publishFromEntries(
+                "team", teamEntries("1.0.0"), "publisher", SkillVisibility.PUBLIC, Set.of());
+
+        assertEquals(SkillVersionStatus.PENDING_REVIEW, result.version().getStatus());
+        verify(reviewTaskRepository).save(any(ReviewTask.class));
+        verify(eventPublisher, never()).publishEvent(any(SkillPublishedEvent.class));
     }
 
     @Test
     void designatedModeDisablesSuperAdminAutoPublish() throws Exception {
-        service.setDesignatedReviewPolicy(designatedPolicy());
+        SkillReviewerAssignmentRepository assignments = mock(SkillReviewerAssignmentRepository.class);
+        service.setDesignatedReviewPolicy(designatedPolicy(assignments));
         NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
         Skill existing = new Skill(1L, "sample", "publisher", SkillVisibility.PUBLIC);
         setId(existing, 7L);
         existing.setLatestVersionId(70L);
         stubTeamPublish(member, existing, "1.0.1");
+        when(assignments.findBySkillIdAndStatusOrderByAssignedAtAscIdAsc(
+                7L, SkillReviewerAssignmentStatus.ACTIVE)).thenReturn(List.of(activeAssignment(7L)));
         when(skillVersionRepository.findBySkillIdAndVersion(7L, "1.0.1")).thenReturn(Optional.empty());
         when(skillVersionRepository.findBySkillIdAndStatus(7L, SkillVersionStatus.PUBLISHED))
                 .thenReturn(List.of());
@@ -2540,10 +2822,16 @@ class SkillPublishServiceTest {
 
     @Test
     void designatedModeNeverCapturesTeamAutomaticPublicationGrant() throws Exception {
-        service.setDesignatedReviewPolicy(designatedPolicy());
+        SkillReviewerAssignmentRepository assignments = mock(SkillReviewerAssignmentRepository.class);
+        service.setDesignatedReviewPolicy(designatedPolicy(assignments));
         NamespaceMember member = new NamespaceMember(1L, "publisher", NamespaceRole.MEMBER);
         member.grantTeamAutoPublication();
-        stubTeamPublish(member, null, "1.0.0");
+        Skill existing = new Skill(1L, "sample", "publisher", SkillVisibility.NAMESPACE_ONLY);
+        setId(existing, 7L);
+        existing.setLatestVersionId(70L);
+        stubTeamPublish(member, existing, "1.0.0");
+        when(assignments.findBySkillIdAndStatusOrderByAssignedAtAscIdAsc(
+                7L, SkillReviewerAssignmentStatus.ACTIVE)).thenReturn(List.of(activeAssignment(7L)));
         when(skillVersionRepository.findBySkillIdAndVersion(anyLong(), eq("1.0.0"))).thenReturn(Optional.empty());
 
         service.publishFromEntries("team", teamEntries("1.0.0"), "publisher",

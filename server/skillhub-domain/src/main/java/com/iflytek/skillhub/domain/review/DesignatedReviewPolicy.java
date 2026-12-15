@@ -94,6 +94,11 @@ public class DesignatedReviewPolicy {
                 skillId, SkillReviewerAssignmentStatus.ACTIVE);
     }
 
+    /** A template requires explicit review while at least one reviewer is actively assigned. */
+    public boolean requiresReview(Long skillId) {
+        return skillId != null && !activeReviewers(skillId).isEmpty();
+    }
+
     /** Namespace scope used to render the review center for an assigned reviewer. */
     public List<Long> assignedNamespaceIds(String userId) {
         if (userId == null || userId.isBlank()) {
