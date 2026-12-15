@@ -51,6 +51,7 @@ Skill，欢迎分享给 SkillHub 社区，与大家一起丰富开放、实用�
 
 - 📖 **[用户指南](https://iflytek.github.io/skillhub/)** — 技能发布、搜索、CLI 使用等用户操作指南
 - 🛠️ **[开发者文档](https://zread.ai/iflytek/skillhub)** — 架构设计、API 参考、本地开发、部署运维等技术文档
+- 🔐 **[企业登录接入](docs/skillhub/guide/enterprise-login.md)** — OIDC、LDAP / Active Directory、CAS、SAML 与飞书；LDAP 目录组可授予持久角色（手工授予保留，目录组永不授予 `SUPER_ADMIN`），退出组在下一次登录或会话过期时生效（`SERVER_SERVLET_SESSION_TIMEOUT`，默认 `8h`）
 - 🐍 **[Python 示例](./examples/python)** — 使用 REST API 在 Python 中搜索、下载和发布技能
 
 ## 核心特性

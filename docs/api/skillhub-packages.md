@@ -545,8 +545,28 @@ for positive/negative classification and field-set notes.
 | `skillhub.auth.enterprise.ldap.jit-provisioning-enabled` | `SKILLHUB_AUTH_ENTERPRISE_LDAP_JIT_PROVISIONING_ENABLED`, default `true` | Enables first-login provisioning for a verified OpenLDAP assertion, only when LDAP is enabled, the organization is allowlisted, and an active OpenLDAP connection is used. Disable to require manual pre-registration. |
 | `skillhub.auth.enterprise.ldap.stable-identifier-attribute` | `SKILLHUB_AUTH_ENTERPRISE_LDAP_STABLE_IDENTIFIER_ATTRIBUTE`, default `entryUUID` | Directory attribute carrying the stable subject identifier for OpenLDAP connections (for example `ipaUniqueID`). Strictly canonicalized, exactly one value required; `uid`, `mail`, `email`, `userPrincipalName`, `sAMAccountName`, `cn`, `displayName` and `objectGUID` are rejected as substitutes. The AD `objectGUID` branch is unchanged. |
 | `skillhub.auth.enterprise.ldap.allowed-organizations` | `SKILLHUB_AUTH_ENTERPRISE_LDAP_ALLOWED_ORGANIZATIONS` | Organization slug allowlist; JIT and LDAP login are effective only inside it. |
+| `skillhub.auth.enterprise.ldap.group-base-dn` | `SKILLHUB_AUTH_ENTERPRISE_LDAP_GROUP_BASE_DN`, default derived | Base DN searched from the group side when the user entry carries no `memberOf` attribute. Empty derives `cn=groups,...` from a `cn=users,...` user base; when no group base can be derived, only `memberOf` is read and an absent attribute grants no role (fail-closed for the role, never for sign-in). |
+| `skillhub.auth.enterprise.ldap.role-group-entries` | `SKILLHUB_AUTH_ENTERPRISE_LDAP_ROLE_GROUP_ENTRIES` | Semicolon-separated `<group|DN>=<ROLE>` mappings applied at LDAP sign-in. A bare name matches the group's `cn` case-insensitively, a DN matches the whole group DN. A mapped role is written to `user_role_binding` with `grant_source='ldap'` (`V148__role_binding_grant_source.sql`); `SUPER_ADMIN` is rejected, so a directory group can never grant it. |
+
+### Directory groups to persistent roles
+
+With `role-group-entries` configured, each LDAP sign-in reads the group membership inside the
+same `issueSession` transaction and synchronizes the mapped roles before the principal is built.
+Group membership comes from `memberOf` on the user entry; without it, the group side is searched
+with `(|(&(objectClass=groupofnames)(member=<userdn>))(&(objectClass=posixgroup)(memberUid=<uid>)))`
+under the group base. A granted role creates an `ldap`-managed binding; leaving the group removes
+only that role's `ldap`-managed binding on the next sign-in. Manual bindings are never overwritten:
+when a role is granted both manually and by a group, the manual row stays and survives group exit,
+and `PUT /api/v1/admin/users/{userId}/role` manages manual bindings only. Account merge carries the
+bindings' `grant_source`; a manual grant wins over an `ldap`-managed duplicate. Revocation from a
+group applies at the next sign-in or when the server session expires
+(`SERVER_SERVLET_SESSION_TIMEOUT`, default `8h`); per-user session invalidation is not implemented.
+If the directory groups cannot be read at sign-in, the LDAP-managed role is not granted (and a stale
+one is removed), it returns on the next sign-in with a successful group read, and the sign-in itself
+still succeeds.
 
 Reviewer assignment is performed by the platform administrator role
 (`SUPER_ADMIN`) through `/api/v1/admin/review-templates/{skillId}/reviewers`.
 The schema additions are in `V146__template_reviewer_assignments.sql`
-(`skill_reviewer_assignment` table and `review_task.base_version_id`).
+(`skill_reviewer_assignment` table and `review_task.base_version_id`) and
+`V148__role_binding_grant_source.sql` (`user_role_binding.grant_source`).

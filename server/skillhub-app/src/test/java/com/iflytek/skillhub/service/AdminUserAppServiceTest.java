@@ -109,6 +109,7 @@ class AdminUserAppServiceTest {
                 () -> service.updateUserRole("user-1", "USER", Set.of("USER_ADMIN")));
 
         verify(userRoleBindingRepository, never()).deleteByUserId(any());
+        verify(userRoleBindingRepository, never()).deleteByUserIdAndGrantSource(any(), any());
         verify(userRoleBindingRepository, never()).save(any(UserRoleBinding.class));
     }
 
@@ -121,6 +122,7 @@ class AdminUserAppServiceTest {
                 () -> service.updateUserRole("builtin-skill-publisher", "AUDITOR", Set.of("SUPER_ADMIN")));
 
         verify(userRoleBindingRepository, never()).deleteByUserId(any());
+        verify(userRoleBindingRepository, never()).deleteByUserIdAndGrantSource(any(), any());
         verify(userRoleBindingRepository, never()).save(any(UserRoleBinding.class));
     }
 
@@ -132,7 +134,9 @@ class AdminUserAppServiceTest {
 
         var response = service.updateUserRole("user-1", "AUDITOR", Set.of("SUPER_ADMIN"));
 
-        verify(userRoleBindingRepository).deleteByUserId("user-1");
+        verify(userRoleBindingRepository).deleteByUserIdAndGrantSource("user-1", "manual");
+        verify(userRoleBindingRepository, never()).deleteByUserId(any());
+        verify(userRoleBindingRepository, never()).deleteByUserIdAndGrantSource("user-1", "ldap");
         verify(userRoleBindingRepository).save(any(UserRoleBinding.class));
         assertThat(response.userId()).isEqualTo("user-1");
         assertThat(response.role()).isEqualTo("AUDITOR");
@@ -146,9 +150,59 @@ class AdminUserAppServiceTest {
 
         var response = service.updateUserRole("user-1", "USER", Set.of("SUPER_ADMIN"));
 
-        verify(userRoleBindingRepository).deleteByUserId("user-1");
+        verify(userRoleBindingRepository).deleteByUserIdAndGrantSource("user-1", "manual");
+        verify(userRoleBindingRepository, never()).deleteByUserId(any());
         verify(userRoleBindingRepository, never()).save(any(UserRoleBinding.class));
         assertThat(response.role()).isEqualTo("USER");
+    }
+
+    @Test
+    void updateUserRole_keepsLdapBindingsAndPromotesTheMatchingLdapRowToManual() {
+        var ldapBinding = new UserRoleBinding("user-1", role("AUDITOR"), UserRoleBinding.SOURCE_LDAP);
+        when(userAccountRepository.findLockedFreshById("user-1"))
+                .thenReturn(Optional.of(user("user-1", "alice", "alice@example.com", UserStatus.ACTIVE)));
+        when(userRoleBindingRepository.findByUserId("user-1")).thenReturn(List.of(ldapBinding));
+        when(roleRepository.findByCode("AUDITOR")).thenReturn(Optional.of(role("AUDITOR")));
+
+        var response = service.updateUserRole("user-1", "AUDITOR", Set.of("SUPER_ADMIN"));
+
+        verify(userRoleBindingRepository).deleteByUserIdAndGrantSource("user-1", "manual");
+        verify(userRoleBindingRepository, never()).deleteByUserId(any());
+        verify(userRoleBindingRepository, never()).deleteByUserIdAndGrantSource("user-1", "ldap");
+        verify(userRoleBindingRepository).save(ldapBinding);
+        assertThat(ldapBinding.getGrantSource()).isEqualTo(UserRoleBinding.SOURCE_MANUAL);
+        assertThat(response.role()).isEqualTo("AUDITOR");
+    }
+
+    @Test
+    void updateUserRole_doesNotDeleteLdapBindingsOfOtherRoles() {
+        when(userAccountRepository.findLockedFreshById("user-1"))
+                .thenReturn(Optional.of(user("user-1", "alice", "alice@example.com", UserStatus.ACTIVE)));
+        when(userRoleBindingRepository.findByUserId("user-1")).thenReturn(List.of(
+                new UserRoleBinding("user-1", role("AUDITOR"), UserRoleBinding.SOURCE_LDAP)));
+        when(roleRepository.findByCode("REVIEWER_MANAGER")).thenReturn(Optional.of(role("REVIEWER_MANAGER")));
+
+        service.updateUserRole("user-1", "REVIEWER_MANAGER", Set.of("SUPER_ADMIN"));
+
+        verify(userRoleBindingRepository).deleteByUserIdAndGrantSource("user-1", "manual");
+        verify(userRoleBindingRepository, never()).deleteByUserId(any());
+        verify(userRoleBindingRepository, never()).delete(any(UserRoleBinding.class));
+        verify(userRoleBindingRepository, never()).deleteByUserIdAndGrantSource("user-1", "ldap");
+        verify(userRoleBindingRepository).save(any(UserRoleBinding.class));
+    }
+
+    @Test
+    void updateUserRole_userPseudoRoleKeepsLdapBindings() {
+        when(userAccountRepository.findLockedFreshById("user-1"))
+                .thenReturn(Optional.of(user("user-1", "alice", "alice@example.com", UserStatus.ACTIVE)));
+        when(userRoleBindingRepository.findByUserId("user-1")).thenReturn(List.of(
+                new UserRoleBinding("user-1", role("REVIEWER_MANAGER"), UserRoleBinding.SOURCE_LDAP)));
+
+        service.updateUserRole("user-1", "USER", Set.of("SUPER_ADMIN"));
+
+        verify(userRoleBindingRepository).deleteByUserIdAndGrantSource("user-1", "manual");
+        verify(userRoleBindingRepository, never()).deleteByUserId(any());
+        verify(userRoleBindingRepository, never()).delete(any(UserRoleBinding.class));
     }
 
     @Test

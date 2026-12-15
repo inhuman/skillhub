@@ -274,6 +274,8 @@ skillhub:
         stable-identifier-attribute: ${SKILLHUB_AUTH_ENTERPRISE_LDAP_STABLE_IDENTIFIER_ATTRIBUTE:entryUUID}
         jit-provisioning-enabled: ${SKILLHUB_AUTH_ENTERPRISE_LDAP_JIT_PROVISIONING_ENABLED:true}
         allowed-organizations: ${SKILLHUB_AUTH_ENTERPRISE_LDAP_ALLOWED_ORGANIZATIONS:}
+        group-base-dn: ${SKILLHUB_AUTH_ENTERPRISE_LDAP_GROUP_BASE_DN:}
+        role-group-entries: ${SKILLHUB_AUTH_ENTERPRISE_LDAP_ROLE_GROUP_ENTRIES:}
       cas:
         enabled: ${SKILLHUB_AUTH_ENTERPRISE_CAS_ENABLED:false}
         self-link-enabled: ${SKILLHUB_AUTH_ENTERPRISE_CAS_SELF_LINK_ENABLED:false}

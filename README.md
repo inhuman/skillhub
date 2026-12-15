@@ -67,6 +67,7 @@ with the Skill's source and the problem it solves, or submit a PR by following t
 - **[CLI reference](cli/README.md)** — Authentication, installation, upgrades, namespace synchronization, and local inventory
 - **[Skill Suites](docs/skillhub/en/guide/skill-suites.md)** — Install a versioned collection and use its entry skill; [Suite Bundle import](docs/skillhub/en/guide/suite-bundle.md) is the separate authoring workflow
 - **[Self-hosting](docs/skillhub/en/guide/deployment.md)** — Docker Compose configuration and upgrades; [Kubernetes](docs/skillhub/en/guide/kubernetes.md) for clusters
+- **[Enterprise sign-in](docs/skillhub/en/guide/enterprise-login.md)** — OIDC, LDAP / Active Directory, CAS, SAML and Feishu; LDAP directory groups can grant persistent roles (manual grants are kept, `SUPER_ADMIN` is never granted by a group), and a group revocation applies at the next sign-in or when the session expires (`SERVER_SERVLET_SESSION_TIMEOUT`, default `8h`)
 - **[Developer workflow](docs/dev-workflow.md)** — Source development, checks, and documentation maintenance; [operations reference](docs/09-deployment.md) for deployment details
 - **[Generated code overview](https://zread.ai/iflytek/skillhub)** — Supplementary architecture exploration; repository source and versioned documentation define current behavior
 - **[Python Examples](./examples/python)** — Search, download, and publish skills via the REST API

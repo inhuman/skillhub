@@ -3,6 +3,7 @@ package com.iflytek.skillhub.auth.connection.ldap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -71,6 +72,96 @@ class LdapAccessPropertiesTest {
         assertThatThrownBy(() -> properties.setStableIdentifierAttribute(attribute))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(properties.getStableIdentifierAttribute()).isEqualTo("entryUUID");
+    }
+
+    @Test
+    void defaultsToNoGroupBaseAndNoRoleGroupMappings() {
+        LdapAccessProperties properties = new LdapAccessProperties();
+
+        assertThat(properties.getGroupBaseDn()).isNull();
+        assertThat(properties.getRoleGroups()).isEmpty();
+        assertThat(properties.getRoleGroupEntries()).isEmpty();
+    }
+
+    @Test
+    void bindsGroupBaseAndRoleGroupEntriesFromConfiguration() {
+        Binder binder = new Binder(new MapConfigurationPropertySource(Map.of(
+                "skillhub.auth.enterprise.ldap.group-base-dn", "cn=teams,dc=example,dc=org",
+                "skillhub.auth.enterprise.ldap.role-group-entries",
+                "cn=reviewers,cn=groups,dc=example,dc=org=REVIEWER_MANAGER;budget-owners=AUDITOR")));
+        LdapAccessProperties properties = binder.bind("skillhub.auth.enterprise.ldap",
+                Bindable.of(LdapAccessProperties.class)).get();
+
+        assertThat(properties.getGroupBaseDn()).isEqualTo("cn=teams,dc=example,dc=org");
+        assertThat(properties.getRoleGroups()).containsExactly(
+                new LdapAccessProperties.RoleGroupMapping(
+                        "cn=reviewers,cn=groups,dc=example,dc=org", true, "REVIEWER_MANAGER"),
+                new LdapAccessProperties.RoleGroupMapping("budget-owners", false, "AUDITOR"));
+    }
+
+    @Test
+    void blankGroupBaseDnMeansDeriveFromTheUserBase() {
+        LdapAccessProperties properties = new LdapAccessProperties();
+
+        properties.setGroupBaseDn("   ");
+
+        assertThat(properties.getGroupBaseDn()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not-a-dn", "cn=a,,dc=org", "cn=a,=org", "=bad,dc=org"})
+    void rejectsMalformedGroupBaseDn(String groupBase) {
+        LdapAccessProperties properties = new LdapAccessProperties();
+
+        assertThatThrownBy(() -> properties.setGroupBaseDn(groupBase))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(properties.getGroupBaseDn()).isNull();
+    }
+
+    @Test
+    void rejectsGroupMappingsThatGrantSuperAdmin() {
+        LdapAccessProperties properties = new LdapAccessProperties();
+
+        assertThatThrownBy(() -> properties.setRoleGroupEntries("reviewers=SUPER_ADMIN"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(properties.getRoleGroups()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"reviewers", "=REVIEWER_MANAGER", "reviewers=", "reviewers=bad role", "bad name=AUDITOR"})
+    void rejectsMalformedRoleGroupEntries(String entries) {
+        LdapAccessProperties properties = new LdapAccessProperties();
+
+        assertThatThrownBy(() -> properties.setRoleGroupEntries(entries))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(properties.getRoleGroups()).isEmpty();
+    }
+
+    @Test
+    void emptyRoleGroupEntriesClearTheMappings() {
+        LdapAccessProperties properties = new LdapAccessProperties();
+        properties.setRoleGroupEntries("reviewers=REVIEWER_MANAGER");
+
+        properties.setRoleGroupEntries("");
+
+        assertThat(properties.getRoleGroups()).isEmpty();
+        assertThat(properties.getRoleGroupEntries()).isEmpty();
+    }
+
+    @Test
+    void normalizesDistinguishedNameGroupKeysAndDeduplicatesEntries() {
+        LdapAccessProperties properties = new LdapAccessProperties();
+
+        properties.setRoleGroupEntries(
+                "CN=Reviewers,CN=Groups,DC=Example,DC=Org=REVIEWER_MANAGER;"
+                + "cn=reviewers,cn=groups,dc=example,dc=org=REVIEWER_MANAGER;Reviewers=AUDITOR");
+
+        assertThat(properties.getRoleGroups()).hasSize(2);
+        assertThat(properties.getRoleGroups().get(0).group())
+                .isEqualTo("cn=reviewers,cn=groups,dc=example,dc=org");
+        assertThat(properties.getRoleGroups().get(1).group()).isEqualTo("Reviewers");
+        assertThat(properties.getRoleGroupEntries())
+                .isEqualTo("cn=reviewers,cn=groups,dc=example,dc=org=REVIEWER_MANAGER;Reviewers=AUDITOR");
     }
 
     @Test

@@ -22,9 +22,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
@@ -277,17 +279,24 @@ public class AccountMergeService {
     }
 
     private void migrateUserRoles(String primaryUserId, String secondaryUserId) {
-        Set<String> primaryRoleCodes = new HashSet<>();
+        Map<String, UserRoleBinding> primaryByRole = new HashMap<>();
         for (UserRoleBinding binding : userRoleBindingRepository.findByUserId(primaryUserId)) {
-            primaryRoleCodes.add(binding.getRole().getCode());
+            primaryByRole.put(binding.getRole().getCode(), binding);
         }
 
         List<UserRoleBinding> secondaryBindings = userRoleBindingRepository.findByUserId(secondaryUserId);
         for (UserRoleBinding binding : secondaryBindings) {
             Role role = binding.getRole();
-            if (!primaryRoleCodes.contains(role.getCode())) {
-                userRoleBindingRepository.save(new UserRoleBinding(primaryUserId, role));
-                primaryRoleCodes.add(role.getCode());
+            UserRoleBinding existing = primaryByRole.get(role.getCode());
+            if (existing == null) {
+                UserRoleBinding migrated = new UserRoleBinding(primaryUserId, role, binding.getGrantSource());
+                userRoleBindingRepository.save(migrated);
+                primaryByRole.put(role.getCode(), migrated);
+            } else if (UserRoleBinding.SOURCE_MANUAL.equals(binding.getGrantSource())
+                    && !UserRoleBinding.SOURCE_MANUAL.equals(existing.getGrantSource())) {
+                // A manual grant survives a merge even when the primary only had the ldap-managed binding.
+                existing.setGrantSource(UserRoleBinding.SOURCE_MANUAL);
+                userRoleBindingRepository.save(existing);
             }
         }
         userRoleBindingRepository.deleteAll(secondaryBindings);

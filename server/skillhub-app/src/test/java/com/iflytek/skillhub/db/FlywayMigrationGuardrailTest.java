@@ -116,6 +116,19 @@ class FlywayMigrationGuardrailTest {
         assertThat(migration).doesNotContain("audit:read");
     }
 
+    @Test
+    void roleBindingGrantSourceMigrationIsForwardOnlyAndDefaultsToManual() throws IOException {
+        String migration = Files.readString(migrationPath("V148__role_binding_grant_source.sql"));
+
+        assertThat(migration).contains("ALTER TABLE user_role_binding");
+        assertThat(migration).contains("ADD COLUMN grant_source");
+        assertThat(migration).contains("DEFAULT 'manual'");
+        assertThat(migration).contains("CHECK (grant_source IN ('manual', 'ldap'))");
+        assertThat(migration).doesNotContain("DROP");
+        assertThat(migration).doesNotContain("UNIQUE");
+        assertThat(migration).doesNotContain("CREATE INDEX");
+    }
+
     private List<Path> migrationFiles() throws IOException {
         Path mainSources = repoRoot().resolve("server/skillhub-app/src/main");
         List<Path> files = new ArrayList<>();

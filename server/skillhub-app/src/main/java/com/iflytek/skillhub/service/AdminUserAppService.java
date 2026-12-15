@@ -108,7 +108,8 @@ public class AdminUserAppService {
                 .orElseThrow(() -> new DomainNotFoundException("error.admin.user.notFound", userId));
         rejectSystemAccountMutation(user);
         String normalizedRoleCode = normalizeRoleCode(roleCode);
-        boolean targetHasSuperAdminRole = userRoleBindingRepository.findByUserId(user.getId()).stream()
+        List<UserRoleBinding> existingBindings = userRoleBindingRepository.findByUserId(user.getId());
+        boolean targetHasSuperAdminRole = existingBindings.stream()
                 .anyMatch(binding -> SUPER_ADMIN_ROLE.equals(binding.getRole().getCode()));
 
         if ((SUPER_ADMIN_ROLE.equals(normalizedRoleCode) || targetHasSuperAdminRole)
@@ -116,12 +117,19 @@ public class AdminUserAppService {
             throw new DomainForbiddenException("error.admin.user.role.superAdmin.assignDenied");
         }
 
-        userRoleBindingRepository.deleteByUserId(user.getId());
+        userRoleBindingRepository.deleteByUserIdAndGrantSource(user.getId(), UserRoleBinding.SOURCE_MANUAL);
 
         if (!USER_ROLE.equals(normalizedRoleCode)) {
             Role role = roleRepository.findByCode(normalizedRoleCode)
                     .orElseThrow(() -> new DomainBadRequestException("error.admin.user.role.invalid", roleCode));
-            userRoleBindingRepository.save(new UserRoleBinding(user.getId(), role));
+            existingBindings.stream()
+                    .filter(binding -> normalizedRoleCode.equals(binding.getRole().getCode()))
+                    .filter(binding -> UserRoleBinding.SOURCE_LDAP.equals(binding.getGrantSource()))
+                    .findFirst()
+                    .ifPresentOrElse(binding -> {
+                        binding.setGrantSource(UserRoleBinding.SOURCE_MANUAL);
+                        userRoleBindingRepository.save(binding);
+                    }, () -> userRoleBindingRepository.save(new UserRoleBinding(user.getId(), role)));
         }
 
         return new AdminUserMutationResponse(user.getId(), normalizedRoleCode, user.getStatus().name());
