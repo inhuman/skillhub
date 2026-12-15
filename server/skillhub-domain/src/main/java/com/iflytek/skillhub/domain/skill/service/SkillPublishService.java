@@ -102,7 +102,11 @@ public class SkillPublishService {
         this.teamAutoPublicationPolicy = policy;
     }
 
-    /** Designated-reviewer mode disables automatic publication and the role-based publish bypass. */
+    /**
+     * Designated-reviewer mode replaces automatic publication with the single rule
+     * {@code requiresReview(skill)} (an active designated reviewer keeps the version pending) and
+     * removes the role-based published bypass for a reviewed template.
+     */
     @Autowired(required = false)
     public void setDesignatedReviewPolicy(com.iflytek.skillhub.domain.review.DesignatedReviewPolicy policy) {
         this.designatedReviewPolicy = policy;
@@ -1099,6 +1103,8 @@ public class SkillPublishService {
                         && (tokenCapabilities == null
                             || tokenCapabilities.contains(SkillTokenCapabilityPolicy.SUBMIT)));
         } else {
+            // Legacy/upstream branch, intentionally unchanged: only reachable when designated
+            // reviewer mode is disabled, where the historical publish bypass still applies.
             autoPublish = tokenCapabilities == null
                     && (forceAutoPublish || (isSuperAdmin && !designatedReviewEnabled()));
         }

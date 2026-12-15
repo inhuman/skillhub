@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import com.iflytek.skillhub.auth.rbac.RbacService;
 import com.iflytek.skillhub.domain.audit.AuditLogService;
 import com.iflytek.skillhub.domain.review.DesignatedReviewPolicy;
+import com.iflytek.skillhub.domain.review.ReviewerRevokeAutopublishService;
 import com.iflytek.skillhub.domain.review.SkillReviewerAssignment;
 import com.iflytek.skillhub.domain.review.SkillReviewerAssignmentRepository;
 import com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException;
@@ -49,8 +50,9 @@ class ReviewerAssignmentAppServiceTest {
     private final RbacService rbac = mock(RbacService.class);
     private final AuditLogService audit = mock(AuditLogService.class);
     private final RequestIdAccessor requestIds = mock(RequestIdAccessor.class);
+    private final ReviewerRevokeAutopublishService revokeAutopublish = mock(ReviewerRevokeAutopublishService.class);
     private final ReviewerAssignmentAppService service = new ReviewerAssignmentAppService(
-            policy, skills, accounts, rbac, audit, requestIds, Clock.fixed(NOW, ZoneOffset.UTC));
+            policy, skills, accounts, rbac, audit, requestIds, Clock.fixed(NOW, ZoneOffset.UTC), revokeAutopublish);
 
     @BeforeEach
     void defaults() {
@@ -95,7 +97,8 @@ class ReviewerAssignmentAppServiceTest {
                 mock(com.iflytek.skillhub.domain.skill.SkillVersionRepository.class),
                 skills, true);
         ReviewerAssignmentAppService managerService = new ReviewerAssignmentAppService(
-                realPolicy, skills, accounts, rbac, audit, requestIds, Clock.fixed(NOW, ZoneOffset.UTC));
+                realPolicy, skills, accounts, rbac, audit, requestIds, Clock.fixed(NOW, ZoneOffset.UTC),
+                revokeAutopublish);
         when(rbac.getUserRoleCodes("manager")).thenReturn(Set.of("REVIEWER_MANAGER"));
         UserAccount account = new UserAccount(REVIEWER, "Reviewer One", "reviewer@example.invalid", null);
         when(accounts.findById(REVIEWER)).thenReturn(Optional.of(account));
@@ -172,6 +175,9 @@ class ReviewerAssignmentAppServiceTest {
         assertEquals(List.of(), response.reviewers());
         verify(audit).record(eq(ADMIN), eq("REVIEWER_REVOKED"), eq("SKILL_REVIEWER_ASSIGNMENT"), eq(SKILL_ID),
                 eq("request-1"), eq("127.0.0.1"), eq("test-agent"), anyString());
+        // The revoke-triggered system publication runs in the same transaction while the Skill is locked.
+        verify(skills).findLockedById(SKILL_ID);
+        verify(revokeAutopublish).afterRevoke(SKILL_ID, REVIEWER, "request-1", "127.0.0.1", "test-agent");
     }
 
     @Test
