@@ -119,21 +119,36 @@ public class SelfAssignmentAppService {
      * The caller's own active seat, used to hydrate the self-assignment control after a reload.
      * Same responsibility rule as the mutations, so the read and the write always describe the
      * same user's seat and nobody else's.
+     *
+     * <p>This read runs in a {@code readOnly = true} transaction, so it must not issue a
+     * pessimistic row lock ({@code findLockedById} renders {@code SELECT … FOR NO KEY UPDATE},
+     * which PostgreSQL refuses inside a read-only transaction with SQLSTATE 25006, the live
+     * Skill-page 500). Reads resolve without a lock; targetted mutations keep locking below.</p>
      */
     @Transactional(readOnly = true)
     public ReviewerAssignmentsResponse listSelfSeat(Long skillId, String actorId) {
-        Skill skill = requireResponsibleSkill(skillId, actorId, null);
+        Skill skill = requireResponsibleSkillForRead(skillId, actorId);
         return selfResponse(skill.getId(), actorId);
     }
 
+    /** Write-path responsibility check; the caller holds the row lock through {@code findLockedById}. */
     private Skill requireResponsibleSkill(Long skillId, String actorId, String requestedUserId) {
+        return requireResponsibleSkill(skillId, actorId, true);
+    }
+
+    /** Read-path responsibility check; never takes a row lock (read-only transaction). */
+    private Skill requireResponsibleSkillForRead(Long skillId, String actorId) {
+        return requireResponsibleSkill(skillId, actorId, false);
+    }
+
+    private Skill requireResponsibleSkill(Long skillId, String actorId, boolean lock) {
         if (actorId == null || actorId.isBlank()) {
             throw new DomainForbiddenException("error.auth.required");
         }
         if (skillId == null) {
             throw new DomainNotFoundException("error.skill.notFound", skillId);
         }
-        Skill skill = skills.findLockedById(skillId)
+        Skill skill = (lock ? skills.findLockedById(skillId) : skills.findById(skillId))
                 .orElseThrow(() -> new DomainNotFoundException("error.skill.notFound", skillId));
         if (!isResponsiblePublisher(skill, actorId)) {
             log.warn("Refused reviewer self-assignment by a non-responsible user [skillId={}, actorId={}]",

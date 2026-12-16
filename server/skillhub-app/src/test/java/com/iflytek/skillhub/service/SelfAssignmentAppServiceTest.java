@@ -83,6 +83,7 @@ class SelfAssignmentAppServiceTest {
         namespace.setType(NamespaceType.GLOBAL);
 
         lenient().when(skills.findLockedById(SKILL_ID)).thenReturn(Optional.of(skill));
+        lenient().when(skills.findById(SKILL_ID)).thenReturn(Optional.of(skill));
         lenient().when(namespaces.findById(NAMESPACE_ID)).thenReturn(Optional.of(namespace));
         lenient().when(namespaceAccess.isMember(NAMESPACE_ID, OWNER)).thenReturn(true);
         lenient().when(conversionRestriction.getIfAvailable()).thenReturn(null);
@@ -147,6 +148,35 @@ class SelfAssignmentAppServiceTest {
 
         assertEquals(1, response.reviewers().size());
         assertEquals(OWNER, response.reviewers().getFirst().userId());
+    }
+
+    @Test
+    void listSelfSeatReadsWithoutAPessimisticRowLock() {
+        service.listSelfSeat(SKILL_ID, OWNER);
+
+        // The read runs inside a readOnly transaction: a PESSIMISTIC_WRITE query here
+        // is the live Skill-page 500 (SQLSTATE 25006). It must resolve through findById.
+        verify(skills).findById(SKILL_ID);
+        verify(skills, never()).findLockedById(SKILL_ID);
+    }
+
+    @Test
+    void assignSelfKeepsThePessimisticRowLock() {
+        service.assignSelf(SKILL_ID, null, OWNER, null);
+
+        // The write path serializes with concurrent assign/revoke/publish on the row lock.
+        verify(skills).findLockedById(SKILL_ID);
+        verify(policy).assign(SKILL_ID, OWNER, OWNER, NOW);
+    }
+
+    @Test
+    void revokeSelfKeepsThePessimisticRowLock() {
+        when(policy.revoke(SKILL_ID, OWNER, OWNER, NOW)).thenReturn(true);
+
+        service.revokeSelf(SKILL_ID, null, OWNER, null);
+
+        verify(skills).findLockedById(SKILL_ID);
+        verify(policy).revoke(SKILL_ID, OWNER, OWNER, NOW);
     }
 
     @Test
