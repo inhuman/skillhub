@@ -118,6 +118,47 @@ class SelfAssignmentAppServiceTest {
     }
 
     @Test
+    void listSelfSeatReportsTheCallersActiveSeatForHydration() {
+        SkillReviewerAssignment current = new SkillReviewerAssignment(SKILL_ID, OWNER, OWNER, NOW);
+        setId(current, 71L);
+        when(policy.activeReviewers(SKILL_ID)).thenReturn(List.of(current));
+        when(accounts.findByIdIn(List.of(OWNER)))
+                .thenReturn(List.of(new UserAccount(OWNER, "Owner One", "owner@example.invalid", null)));
+
+        ReviewerAssignmentsResponse response = service.listSelfSeat(SKILL_ID, OWNER);
+
+        assertEquals(SKILL_ID, response.skillId());
+        assertEquals(List.of(OWNER), response.reviewers().stream()
+                .map(ReviewerAssignmentsResponse.ReviewerAssignmentItem::userId).toList());
+        verify(policy, never()).assign(any(), anyString(), anyString(), any());
+        verify(policy, never()).revoke(any(), anyString(), anyString(), any());
+        verifyNoInteractions(audit);
+    }
+
+    @Test
+    void listSelfSeatNeverLeaksAnotherReviewerSeat() {
+        SkillReviewerAssignment other = new SkillReviewerAssignment(SKILL_ID, OTHER, OWNER, NOW);
+        SkillReviewerAssignment own = new SkillReviewerAssignment(SKILL_ID, OWNER, OTHER, NOW);
+        when(policy.activeReviewers(SKILL_ID)).thenReturn(List.of(other, own));
+        when(accounts.findByIdIn(List.of(OWNER)))
+                .thenReturn(List.of(new UserAccount(OWNER, "Owner One", "owner@example.invalid", null)));
+
+        ReviewerAssignmentsResponse response = service.listSelfSeat(SKILL_ID, OWNER);
+
+        assertEquals(1, response.reviewers().size());
+        assertEquals(OWNER, response.reviewers().getFirst().userId());
+    }
+
+    @Test
+    void listSelfSeatDeniesNonResponsibleUsersLikeTheMutations() {
+        DomainForbiddenException error = assertThrows(DomainForbiddenException.class,
+                () -> service.listSelfSeat(SKILL_ID, OTHER));
+
+        assertEquals("error.skill.access.denied", error.messageCode());
+        verifyNoInteractions(audit);
+    }
+
+    @Test
     void namingOwnUserIdExplicitlyIsAcceptedAsSelf() {
         service.assignSelf(SKILL_ID, OWNER, OWNER, null);
 

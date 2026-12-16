@@ -4,8 +4,8 @@
 
 @layer base {
   :root {
-    --font-sans: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Monaco, Menlo, Consolas, monospace;
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Monaco, Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
     /* ═══════════════════════════════════════════
        SkillHub — 白 + 近黑（ref: skillhub-clone, TabTin, skillhub.cn）
        纯白底，冷灰卡片 #f2f3f5，近黑按钮 #202020

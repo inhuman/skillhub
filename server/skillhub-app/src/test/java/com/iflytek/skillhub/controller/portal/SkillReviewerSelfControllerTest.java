@@ -80,6 +80,37 @@ class SkillReviewerSelfControllerTest {
                     "owner-1", "Owner One", "owner-1", Instant.parse("2026-06-01T10:00:00Z"))));
 
     @Test
+    void ownerReadsOwnSeatOnBothPrefixesForHydration() throws Exception {
+        when(selfAssignments.listSelfSeat(eq(30L), eq("owner-1"))).thenReturn(response);
+
+        for (String prefix : List.of("/api/v1", "/api/web")) {
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .get(prefix + "/skills/id/30/reviewers/self")
+                            .with(auth("owner-1", "USER", "session")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.skillId").value(30))
+                    .andExpect(jsonPath("$.data.reviewers[0].userId").value("owner-1"));
+        }
+
+        verify(selfAssignments, org.mockito.Mockito.times(2)).listSelfSeat(eq(30L), eq("owner-1"));
+    }
+
+    @Test
+    void seatReadIsRefusedForAnonymousAndApiTokenPrincipals() throws Exception {
+        for (String prefix : List.of("/api/v1", "/api/web")) {
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .get(prefix + "/skills/id/30/reviewers/self"))
+                    .andExpect(status().isUnauthorized());
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .get(prefix + "/skills/id/30/reviewers/self")
+                            .with(auth("owner-1", "USER", "api_token")))
+                    .andExpect(status().isForbidden());
+        }
+
+        verifyNoInteractions(selfAssignments);
+    }
+
+    @Test
     void ownerAssignsAndRevokesThemselvesOnBothPrefixes() throws Exception {
         when(selfAssignments.assignSelf(eq(30L), any(), eq("owner-1"), any())).thenReturn(response);
         when(selfAssignments.revokeSelf(eq(30L), any(), eq("owner-1"), any())).thenReturn(response);

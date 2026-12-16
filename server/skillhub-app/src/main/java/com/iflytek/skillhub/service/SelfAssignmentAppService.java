@@ -115,6 +115,17 @@ public class SelfAssignmentAppService {
         return response(skillId, own);
     }
 
+    /**
+     * The caller's own active seat, used to hydrate the self-assignment control after a reload.
+     * Same responsibility rule as the mutations, so the read and the write always describe the
+     * same user's seat and nobody else's.
+     */
+    @Transactional(readOnly = true)
+    public ReviewerAssignmentsResponse listSelfSeat(Long skillId, String actorId) {
+        Skill skill = requireResponsibleSkill(skillId, actorId, null);
+        return selfResponse(skill.getId(), actorId);
+    }
+
     private Skill requireResponsibleSkill(Long skillId, String actorId, String requestedUserId) {
         if (actorId == null || actorId.isBlank()) {
             throw new DomainForbiddenException("error.auth.required");

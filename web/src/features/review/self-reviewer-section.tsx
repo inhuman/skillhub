@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { reviewApi, type ReviewTemplateReviewers } from '@/api/client'
@@ -15,6 +15,9 @@ function includesCaller(data: ReviewTemplateReviewers | undefined, userId: strin
  * Owner entry point to become (or stop being) the designated reviewer of their own skill
  * template. The server allows only the responsible user to assign or revoke their own seat and
  * refuses every other user with 403; reviewer managers keep the admin panel.
+ *
+ * The current seat is hydrated from the session-only GET route, so a reload reflects the actual
+ * server state instead of resetting to "assign myself" while the assignment is already ACTIVE.
  */
 export function SelfReviewerSection({
   skillId,
@@ -26,11 +29,21 @@ export function SelfReviewerSection({
   disabled?: boolean
 }) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const [selfAssigned, setSelfAssigned] = useState(false)
+
+  const seatQuery = useQuery({
+    queryKey: ['review-seat', 'self', skillId, userId],
+    queryFn: () => reviewApi.listSelfReviewerSeat(skillId),
+    staleTime: 0,
+  })
+  const hydratedSelfAssigned = includesCaller(seatQuery.data, userId)
+  const showRevoke = selfAssigned || (hydratedSelfAssigned && !seatQuery.isLoading)
 
   const assignMutation = useMutation({
     mutationFn: () => reviewApi.selfAssignReviewer(skillId),
     onSuccess: (data) => {
+      queryClient.setQueryData(['review-seat', 'self', skillId, userId], data)
       setSelfAssigned(includesCaller(data, userId))
       toast.success(t('review.selfReviewer.assignSuccess'))
     },
@@ -42,6 +55,7 @@ export function SelfReviewerSection({
   const revokeMutation = useMutation({
     mutationFn: () => reviewApi.selfRevokeReviewer(skillId),
     onSuccess: (data) => {
+      queryClient.setQueryData(['review-seat', 'self', skillId, userId], data)
       setSelfAssigned(includesCaller(data, userId))
       toast.success(t('review.selfReviewer.revokeSuccess'))
     },
@@ -60,7 +74,7 @@ export function SelfReviewerSection({
         <p className="mt-1 text-sm text-muted-foreground">{t('review.selfReviewer.description')}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {selfAssigned ? (
+        {showRevoke ? (
           <Button
             type="button"
             size="sm"

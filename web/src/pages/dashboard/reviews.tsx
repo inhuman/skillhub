@@ -63,9 +63,13 @@ export function ReviewsPage() {
   const isSkillAdmin = hasRole('SKILL_ADMIN') || hasRole('SUPER_ADMIN')
   const isUserAdmin = hasRole('USER_ADMIN') || hasRole('SUPER_ADMIN')
   const managedNamespaces = namespaces.filter((namespace) => namespace.type === 'TEAM' && canManageNamespaceReviews(namespace.currentUserRole))
-  const canReviewSkills = isSkillAdmin || managedNamespaces.length > 0
+  // Server parity: a reviewer with active designated assignments but no platform role and no
+  // managed namespace answers the scopes route with their assigned scopes instead of an error.
+  const scopes = useReviewScopes(!isSkillAdmin && namespacesQuery.isSuccess && managedNamespaces.length === 0)
+  // The specialized queue is authorized when the server releases the assigned scopes to us.
+  const assignedQueueAuthorized = Boolean(scopes.data && scopes.data.length > 0)
+  const canReviewSkills = isSkillAdmin || managedNamespaces.length > 0 || assignedQueueAuthorized
   const profileMode = isUserAdmin && (search.type === 'profile' || (!canReviewSkills && !namespacesQuery.isLoading))
-  const scopes = useReviewScopes(canReviewSkills && !profileMode)
   const scope = scopes.data?.find((item) => item.slug === applied.namespace)
   const scopePending = !scopes.data || (applied.namespace !== 'ALL' && !scope)
   const grouped = applied.originType === 'GITHUB_SYNC' && applied.scanVerdict === 'ALL' && search.reviewView !== 'rows'

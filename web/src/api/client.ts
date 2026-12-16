@@ -2549,6 +2549,12 @@ export const reviewApi = {
     return fetchJson<ReviewTemplateReviewers>(`/api/v1/admin/review-templates/${encodeURIComponent(skillId)}/reviewers`)
   },
 
+  async listSelfReviewerSeat(skillId: number): Promise<ReviewTemplateReviewers> {
+    return fetchJson<ReviewTemplateReviewers>(
+      `${WEB_API_PREFIX}/skills/id/${encodeURIComponent(skillId)}/reviewers/self`,
+    )
+  },
+
   async assignReviewer(skillId: number, userId: string): Promise<ReviewTemplateReviewers> {
     return fetchJson<ReviewTemplateReviewers>(`/api/v1/admin/review-templates/${encodeURIComponent(skillId)}/reviewers`, {
       method: 'POST',

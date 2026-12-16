@@ -1,6 +1,12 @@
 import type { ManagedNamespace, NamespaceRole } from '@/api/types'
 
-const GLOBAL_REVIEW_PLATFORM_ROLES = ['SKILL_ADMIN', 'USER_ADMIN', 'SUPER_ADMIN'] as const
+/**
+ * Platform roles that let a user open the review center the way the server does.
+ * `REVIEWER_MANAGER` is named here because the server grants it review-center
+ * visibility (read-only oversight) even though it never grants an approval: the
+ * `canReview` decision still comes from the server-provided field of each review.
+ */
+const GLOBAL_REVIEW_PLATFORM_ROLES = ['SKILL_ADMIN', 'USER_ADMIN', 'SUPER_ADMIN', 'REVIEWER_MANAGER'] as const
 
 export function buildGlobalReviewsPath() {
   return '/dashboard/reviews'

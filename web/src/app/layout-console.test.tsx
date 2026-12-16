@@ -12,6 +12,7 @@ let resolvedPathname = '/dashboard'
 let roles: string[] = []
 let canChangePassword = false
 let namespaceRole: 'OWNER' | 'ADMIN' | 'MEMBER' | undefined
+const scopeMocks = vi.hoisted(() => ({ reviewerManagerScopes: false }))
 
 vi.mock('@tanstack/react-router', () => ({
   Outlet: () => <div data-testid="outlet">page-content</div>,
@@ -26,7 +27,11 @@ vi.mock('@/shared/hooks/use-site-presentation', async (original) => {
   const actual = await original<typeof import('@/shared/hooks/use-site-presentation')>()
   return { ...actual, useSitePresentation: () => ({ settings: presentationSettings ?? actual.defaultSitePresentation() }) }
 })
-vi.mock('@/shared/hooks/use-namespace-queries', () => ({ useMyNamespaces: () => ({ data: namespaceRole ? [{ type: 'TEAM', currentUserRole: namespaceRole, status: 'ACTIVE', slug: 'design' }] : [] }) }))
+vi.mock('@/shared/hooks/use-namespace-queries', () => ({ useMyNamespaces: () => ({ data: namespaceRole ? [{ type: 'TEAM', currentUserRole: namespaceRole, status: 'ACTIVE', slug: 'design' }] : [], isSuccess: true }) }))
+vi.mock('@/features/review/use-review-scopes', () => ({
+  useReviewScopes: () => ({ data: scopeMocks.reviewerManagerScopes ? [{ id: 7, slug: 'design', displayName: 'Design' }] : undefined, isSuccess: false }),
+}))
+
 vi.mock('@/features/auth/use-auth', () => ({ useAuth: () => ({ user: { userId: 'test-reader', displayName: 'Reader', platformRoles: roles, canChangePassword }, isLoading: false }) }))
 vi.mock('@/shared/components/language-switcher', () => ({ LanguageSwitcher: () => null }))
 vi.mock('@/shared/components/theme-toggle', () => ({ ThemeToggle: () => null }))
@@ -36,7 +41,7 @@ vi.mock('@/features/notification/notification-bell', () => ({ NotificationBell: 
 import { APP_FRAME_CLASS_NAME } from '@/shared/lib/layout-frame'
 import { Layout } from './layout'
 
-beforeEach(() => { presentationSettings = undefined; pathname = '/dashboard'; resolvedPathname = pathname; roles = []; canChangePassword = false; namespaceRole = undefined })
+beforeEach(() => { presentationSettings = undefined; pathname = '/dashboard'; resolvedPathname = pathname; roles = []; canChangePassword = false; namespaceRole = undefined; scopeMocks.reviewerManagerScopes = false })
 afterEach(cleanup)
 
 describe('shared console layout composition', () => {
@@ -138,7 +143,7 @@ describe('shared console layout composition', () => {
     expect(within(sidebar).getByText('sidebar.githubSync')).toBeTruthy()
   })
 
-  it('shows the unified review entry only for authorized namespace managers', () => {
+  it('shows the unified review entry only for authorized namespace managers and server-released assigned reviewers', () => {
     const view = render(<Layout />)
     const sidebar = screen.getByRole('complementary')
     expect(within(sidebar).queryByRole('link', { name: 'reviewCenter.title' })).toBeNull()
@@ -148,6 +153,10 @@ describe('shared console layout composition', () => {
     namespaceRole = 'MEMBER'
     view.rerender(<Layout />)
     expect(within(sidebar).queryByRole('link', { name: 'reviewCenter.title' })).toBeNull()
+    roles = ['REVIEWER_MANAGER']
+    scopeMocks.reviewerManagerScopes = true
+    view.rerender(<Layout />)
+    expect(within(screen.getByRole('complementary')).getByRole('link', { name: 'reviewCenter.title' }).getAttribute('href')).toBe('/dashboard/reviews')
   })
 
   it('keeps a single frame while settings-to-dashboard navigation resolves', () => {

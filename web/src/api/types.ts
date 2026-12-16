@@ -414,6 +414,8 @@ export type SkillDetail = Omit<
   headlineVersion?: SkillLifecycleVersion
   publishedVersion?: SkillLifecycleVersion
   ownerPreviewVersion?: SkillLifecycleVersion
+  /** Id of the pending review task for the owner-preview version when one is under review; null otherwise. */
+  pendingReviewTaskId?: number | null
   entryForSuites?: SkillSuiteReference[]
   memberOfSuites?: PagedResponse<SkillSuiteReference>
   githubSource?: GithubSkillSource | null

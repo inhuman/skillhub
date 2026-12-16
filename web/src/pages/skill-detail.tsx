@@ -2,7 +2,7 @@ import { startTransition, useCallback, useEffect, useRef, useState, type MouseEv
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowUpCircle, Boxes, ChevronDown, ChevronUp, Clock, Folder, Globe, Lock, RefreshCw, ShieldCheck, Terminal, User, Users } from 'lucide-react'
+import { ArrowLeft, ArrowUpCircle, Boxes, ChevronDown, ChevronUp, Clock, Eye, Folder, Globe, Lock, RefreshCw, ShieldCheck, Terminal, User, Users } from 'lucide-react'
 import { SkillInstructions } from '@/features/skill/skill-instructions'
 import { useCrossSourceTwin } from '@/features/skill/cross-source-twin'
 import { CrossSourceTwinNotice } from '@/features/skill/cross-source-twin-notice'
@@ -56,7 +56,7 @@ import { getHeadlineVersion, getOwnerPreviewVersion, getPublishedVersion } from 
 import { navigateAfterOverlays } from '@/shared/lib/navigate-after-overlays'
 import { NamespaceBadge } from '@/shared/components/namespace-badge'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/shared/ui/tabs'
-import { Button } from '@/shared/ui/button'
+import { Button, buttonVariants } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
 import { ConfirmDialog } from '@/shared/components/confirm-dialog'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
@@ -270,6 +270,9 @@ export function SkillDetailPage() {
   const hasPendingOwnerPreview = ownerPreviewVersion?.status === 'PENDING_REVIEW'
   const hasRejectedOwnerPreview = ownerPreviewVersion?.status === 'REJECTED'
   const hasPublishedPendingReview = Boolean(publishedVersion && hasPendingOwnerPreview)
+  // Review-center link for a pending submission. First publications have no
+  // published version, so the review center stays out of sight without this.
+  const pendingReviewTaskId = skill?.pendingReviewTaskId
   const canInteract = skill?.canInteract ?? true
   const canReport = skill?.canReport ?? true
   const canHardDeleteSkill = Boolean(skill && user && ((!skill.ownerReadOnly && skill.ownerId === user.userId) || hasRole('SUPER_ADMIN')))
@@ -1470,7 +1473,7 @@ export function SkillDetailPage() {
           </Card>
         )}
 
-        {hasPublishedPendingReview && ownerPreviewVersion && (
+        {hasPendingOwnerPreview && ownerPreviewVersion && (
           <Card className="border-amber-500/30 bg-amber-500/5 p-5 space-y-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
@@ -1480,7 +1483,9 @@ export function SkillDetailPage() {
               <p className="text-sm text-muted-foreground">
                 {t('skillDetail.pendingReviewSectionDescription', {
                   pendingVersion: ownerPreviewVersion.version,
-                  publishedVersion: publishedVersion?.version ?? '',
+                  publishedVersion:
+                    publishedVersion?.version
+                      ?? t('skillDetail.pendingReviewNoPublishedVersion'),
                 })}
               </p>
             </div>
@@ -1502,6 +1507,21 @@ export function SkillDetailPage() {
                 </div>
               </div>
             </div>
+            {pendingReviewTaskId ? (
+              <Link data-analytics-id="skill.review.detail.open"
+                to="/dashboard/reviews/$id"
+                params={{ id: String(pendingReviewTaskId) }}
+                search={{
+                  page: 0,
+                  type: 'skill',
+                  returnTo: `/space/${namespace}/${slug}`,
+                }}
+                className={cn(buttonVariants({ variant: 'default', size: 'default' }), 'w-full')}
+              >
+                <Eye className="w-4 h-4 mr-2" />
+                {t('skillDetail.pendingReviewOpenReview')}
+              </Link>
+            ) : null}
             <Button data-analytics-id="skill.review.withdraw"
               variant="outline"
               onClick={() => setWithdrawVersionTarget(ownerPreviewVersion.version)}

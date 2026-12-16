@@ -179,8 +179,10 @@ public class RouteSecurityPolicyRegistry {
             RouteAuthorizationPolicy.authenticated(HttpMethod.GET, "/api/web/suite-bundles/operations/*"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.POST, "/api/web/suite-bundles/operations/*/cancel"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.POST, "/api/web/suite-bundles/operations/*/retry"),
+            RouteAuthorizationPolicy.authenticated(HttpMethod.GET, "/api/v1/skills/id/*/reviewers/self"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.POST, "/api/v1/skills/id/*/reviewers/self"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.DELETE, "/api/v1/skills/id/*/reviewers/self"),
+            RouteAuthorizationPolicy.authenticated(HttpMethod.GET, "/api/web/skills/id/*/reviewers/self"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.POST, "/api/web/skills/id/*/reviewers/self"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.DELETE, "/api/web/skills/id/*/reviewers/self"),
             RouteAuthorizationPolicy.authenticated(HttpMethod.DELETE, "/api/v1/skills/id/*"),
@@ -391,8 +393,10 @@ public class RouteSecurityPolicyRegistry {
             "POST /api/web/suites/reviews/*/reject",
             "DELETE /api/web/skills/id/*",
             "DELETE /api/web/skills/*/*",
+            "GET /api/v1/skills/id/*/reviewers/self",
             "POST /api/v1/skills/id/*/reviewers/self",
             "DELETE /api/v1/skills/id/*/reviewers/self",
+            "GET /api/web/skills/id/*/reviewers/self",
             "POST /api/web/skills/id/*/reviewers/self",
             "DELETE /api/web/skills/id/*/reviewers/self",
             "PUT /api/v1/namespaces/*/members/*/team-auto-publication",
@@ -479,6 +483,16 @@ public class RouteSecurityPolicyRegistry {
     public ApiTokenAuthorizationDecision authorizeApiToken(String method, String path, Set<String> tokenScopes) {
         if (!isApiPath(path)) {
             return ApiTokenAuthorizationDecision.allow();
+        }
+        // The broad public skill read policy must never mint the session-only
+        // reviewer-seat read into a client token. Named here instead of a
+        // pattern loop: session-only enforcement is default-deny by policy
+        // absence, and a generic SESSION_ONLY_ROUTES scan would also shadow
+        // sibling routes that deliberately carry API-token policies.
+        if ("GET".equalsIgnoreCase(method)
+                && (pathMatcher.match("/api/v1/skills/id/*/reviewers/self", path)
+                || pathMatcher.match("/api/web/skills/id/*/reviewers/self", path))) {
+            return ApiTokenAuthorizationDecision.unsupported(path);
         }
 
         for (ApiTokenPolicy policy : API_TOKEN_POLICIES) {

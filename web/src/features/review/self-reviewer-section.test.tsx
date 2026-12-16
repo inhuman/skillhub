@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   selfAssign: vi.fn(),
   selfRevoke: vi.fn(),
+  listSelfSeat: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }))
@@ -14,6 +15,7 @@ vi.mock('@/api/client', () => ({
   reviewApi: {
     selfAssignReviewer: (...args: unknown[]) => mocks.selfAssign(...args),
     selfRevokeReviewer: (...args: unknown[]) => mocks.selfRevoke(...args),
+    listSelfReviewerSeat: (...args: unknown[]) => mocks.listSelfSeat(...args),
   },
 }))
 
@@ -52,11 +54,30 @@ describe('SelfReviewerSection', () => {
   beforeEach(() => {
     mocks.selfAssign.mockReset().mockResolvedValue(selfSeat)
     mocks.selfRevoke.mockReset().mockResolvedValue({ skillId: 42, reviewers: [] })
+    mocks.listSelfSeat.mockReset().mockResolvedValue({ skillId: 42, reviewers: [] })
     mocks.toastSuccess.mockReset()
     mocks.toastError.mockReset()
   })
 
   afterEach(cleanup)
+
+  it('hydrates an already active self seat after a reload instead of offering to assign again', async () => {
+    mocks.listSelfSeat.mockResolvedValue(selfSeat)
+    renderSection()
+
+    // The ACTIVE server seat must hydrate into the revoke control, never the assign one.
+    await screen.findByTestId('self-reviewer-revoke')
+    expect(mocks.listSelfSeat).toHaveBeenCalledWith(42)
+    expect(screen.queryByTestId('self-reviewer-assign')).toBeNull()
+  })
+
+  it('keeps the assign control when the server reports no active self seat', async () => {
+    renderSection()
+
+    await waitFor(() => expect(mocks.listSelfSeat).toHaveBeenCalledWith(42))
+    expect(await screen.findByTestId('self-reviewer-assign')).toBeTruthy()
+    expect(screen.queryByTestId('self-reviewer-revoke')).toBeNull()
+  })
 
   it('assigns the current user as reviewer and switches to the revoke control', async () => {
     renderSection()

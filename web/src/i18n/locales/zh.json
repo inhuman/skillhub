@@ -3243,7 +3243,7 @@
     "pendingReviewSectionDescription": "v{{pendingVersion}} 正在审核中。当前对外可见和可安装的仍是 v{{publishedVersion}}。",
     "pendingReviewVersionLabel": "待审核版本",
     "pendingReviewStatusLabel": "审核状态",
-    "pendingReviewStatusValue": "审核中",
+    "pendingReviewStatusValue": "审核中","pendingReviewNoPublishedVersion": "尚无已发布版本","pendingReviewOpenReview": "打开审核请求",
     "lifecyclePublicVersionLabel": "当前公开版本",
     "lifecycleNoPublishedVersion": "暂无已发布版本",
     "lifecyclePendingVersionLabel": "待审核版本",

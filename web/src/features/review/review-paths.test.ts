@@ -23,6 +23,7 @@ describe('review-paths', () => {
     expect(canAccessGlobalReviewCenter(['SKILL_ADMIN'])).toBe(true)
     expect(canAccessGlobalReviewCenter(['USER_ADMIN'])).toBe(true)
     expect(canAccessGlobalReviewCenter(['SUPER_ADMIN'])).toBe(true)
+    expect(canAccessGlobalReviewCenter(['REVIEWER_MANAGER'])).toBe(true)
     expect(canAccessGlobalReviewCenter(['USER'])).toBe(false)
   })
 

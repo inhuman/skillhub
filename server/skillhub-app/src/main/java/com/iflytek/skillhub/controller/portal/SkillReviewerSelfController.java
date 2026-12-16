@@ -12,6 +12,7 @@ import com.iflytek.skillhub.service.SelfAssignmentAppService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -21,10 +22,11 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Self-service designated-reviewer seat of a template (Skill) for its responsible user.
  *
- * <p>POST assigns the caller as a reviewer, DELETE removes the caller. Naming any other user is
- * refused with 403; reviewer managers and platform administrators keep using the admin endpoints.
- * Both prefixes are session-only: {@code SESSION_ONLY_ROUTES} and the API-token policies deny
- * every client token, so review/manage authority is never minted into a client token.</p>
+ * <p>GET reports the caller's own active seat, POST assigns the caller as a reviewer, DELETE
+ * removes the caller. Naming any other user is refused with 403; reviewer managers and platform
+ * administrators keep using the admin endpoints. All three routes are session-only:
+ * {@code SESSION_ONLY_ROUTES} and the API-token policies deny every client token, so
+ * review/manage authority is never minted into a client token.</p>
  */
 @RestController
 @RequestMapping({"/api/v1/skills", "/api/web/skills"})
@@ -36,6 +38,14 @@ public class SkillReviewerSelfController extends BaseApiController {
                                        SelfAssignmentAppService selfAssignments) {
         super(responseFactory);
         this.selfAssignments = selfAssignments;
+    }
+
+    @GetMapping("/id/{skillId}/reviewers/self")
+    public ApiResponse<ReviewerAssignmentsResponse> listSelf(
+            @PathVariable Long skillId,
+            @AuthenticationPrincipal PlatformPrincipal principal) {
+        assertSession(principal);
+        return ok("response.success.read", selfAssignments.listSelfSeat(skillId, principal.userId()));
     }
 
     @PostMapping("/id/{skillId}/reviewers/self")

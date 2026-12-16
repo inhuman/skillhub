@@ -7,7 +7,7 @@ const references = [...css.matchAll(/url\(['"]?([^'")]+)['"]?\)/g)].map(match =>
 
 describe('self-hosted font assets', () => {
   it('keeps every declared font backed by a real WOFF2 file', () => {
-    expect(references).toHaveLength(12)
+    expect(references).toHaveLength(24)
     for (const reference of references) {
       const contents = readFileSync(new URL(reference, stylesheet))
       expect(contents.length).toBeGreaterThan(4)
