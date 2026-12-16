@@ -4,7 +4,9 @@ import { Link } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { authApi } from '@/api/client'
 import { clearSessionScopedQueries } from '@/features/notification/notification-session'
-import { canAccessGlobalReviewCenter } from '@/features/review/review-paths'
+import { canAccessGlobalReviewCenter, canManageNamespaceReviews } from '@/features/review/review-paths'
+import { useReviewScopes } from '@/features/review/use-review-scopes'
+import { useMyNamespaces } from '@/shared/hooks/use-namespace-queries'
 import { withBasePath } from '@/shared/lib/base-path'
 import { cn } from '@/shared/lib/utils'
 
@@ -37,7 +39,16 @@ export function UserMenu({ user, triggerClassName }: UserMenuProps) {
   const isUserAdmin = hasRole('USER_ADMIN') || hasRole('SUPER_ADMIN')
   const isAuditor = hasRole('AUDITOR') || hasRole('SUPER_ADMIN')
   const isSuperAdmin = hasRole('SUPER_ADMIN')
+  const { data: managedNamespaces } = useMyNamespaces()
+  const hasManagedNamespaceScope = (managedNamespaces ?? []).some(
+    (namespace) => namespace.type === 'TEAM' && canManageNamespaceReviews(namespace.currentUserRole),
+  )
+  const assignedScopesQuery = useReviewScopes(
+    !canAccessGlobalReviewCenter(user.platformRoles) && !hasManagedNamespaceScope,
+  )
   const canReview = canAccessGlobalReviewCenter(user.platformRoles)
+    || hasManagedNamespaceScope
+    || Boolean(assignedScopesQuery.data && assignedScopesQuery.data.length > 0)
   const open = isHovered || isClickOpen
 
   const clearCloseTimer = () => {

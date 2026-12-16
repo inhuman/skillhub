@@ -3316,7 +3316,7 @@
     "pendingReviewSectionDescription": "v{{pendingVersion}} сейчас на ревью. Публичная и устанавливаемая версия остаётся v{{publishedVersion}}.",
     "pendingReviewVersionLabel": "Ожидающая версия",
     "pendingReviewStatusLabel": "Статус ревью",
-    "pendingReviewStatusValue": "На ревью",
+    "pendingReviewStatusValue": "На ревью","pendingReviewNoPublishedVersion": "опубликованной версии ещё нет","pendingReviewOpenReview": "Открыть заявку на проверку",
     "lifecyclePublicVersionLabel": "Текущая публичная версия",
     "lifecycleNoPublishedVersion": "Нет опубликованной версии",
     "lifecyclePendingVersionLabel": "Версия, ожидающая ревью",

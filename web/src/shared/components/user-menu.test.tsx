@@ -54,6 +54,7 @@ vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({
     setQueryData: vi.fn(),
   }),
+  useQuery: () => ({ data: undefined, isLoading: false }),
 }))
 
 vi.mock('@/api/client', () => ({
@@ -125,7 +126,7 @@ describe('UserMenu navigation', () => {
     expect(html).toContain('user.menu.auditLog')
   })
 
-  it.each(['SKILL_ADMIN', 'USER_ADMIN', 'SUPER_ADMIN'])(
+  it.each(['SKILL_ADMIN', 'USER_ADMIN', 'SUPER_ADMIN', 'REVIEWER_MANAGER'])(
     'keeps the review center available to %s users',
     (role) => {
       const html = renderToStaticMarkup(

@@ -46,7 +46,7 @@ class ApiTokenCapabilityCatalogTest {
         Set<String> everyScope = Set.of("skill:read", "skill:submit", "skill:publish-private", "skill:manage",
                 "skill:delete", "token:manage", "suite:legacy-write");
         for (String prefix : List.of("/api/v1", "/api/web")) {
-            for (String method : List.of("POST", "DELETE")) {
+            for (String method : List.of("GET", "POST", "DELETE")) {
                 String route = prefix + "/skills/id/42/reviewers/self";
                 var decision = scopes.authorize(method, route, everyScope);
                 assertFalse(decision.allowed(), method + " " + route);

@@ -58,7 +58,9 @@ export function ReviewCenterFilterForm({ value, namespaces, namespaceLoading, on
           <div className="relative"><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input id={`${id}-q`} value={value.q} onChange={(event) => setValue('q', event.target.value)} placeholder={t('reviewCenter.filters.searchPlaceholder')} className="h-11 bg-background pl-9 md:h-8" /></div>
         </div>
         {field('status', REVIEW_STATUSES.map((status) => ({ value: status, label: t(`reviewCenter.status.${status}`) })))}
-        {field('namespace', [{ value: 'ALL', label: t('reviewCenter.filters.allScopes') }, ...namespaces])}
+        {field('namespace', namespaces.length > 0
+          ? [{ value: 'ALL', label: t('reviewCenter.filters.allScopes') }, ...namespaces]
+          : namespaces)}
       </div>
       <div className="grid grid-cols-2 gap-4 md:flex md:flex-wrap md:items-end">
         {field('reviewKind', REVIEW_KINDS.map((kind) => ({ value: kind, label: t(`reviewCenter.kind.${kind}`) })))}

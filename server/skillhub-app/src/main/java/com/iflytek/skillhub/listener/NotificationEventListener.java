@@ -36,6 +36,7 @@ public class NotificationEventListener {
     private final ObjectMapper objectMapper;
     private final SubscriptionRecipientEligibility subscriptionEligibility;
     private final com.iflytek.skillhub.domain.skill.SkillOwnerAccess ownerAccess;
+    private com.iflytek.skillhub.domain.review.DesignatedReviewPolicy designatedReviewPolicy;
 
     /** Test-friendly constructor: ownership resolves as a plain owner check. */
     public NotificationEventListener(SkillRepository skillRepository,
@@ -70,6 +71,13 @@ public class NotificationEventListener {
         this.objectMapper = objectMapper;
         this.subscriptionEligibility = subscriptionEligibility;
         this.ownerAccess = ownerAccess;
+    }
+
+    /** Optional dependency so legacy slices without the designated-reviewer policy keep working. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDesignatedReviewPolicy(
+            com.iflytek.skillhub.domain.review.DesignatedReviewPolicy policy) {
+        this.designatedReviewPolicy = policy;
     }
 
     @Async("skillhubEventExecutor")
@@ -146,9 +154,23 @@ public class NotificationEventListener {
             body.put("submitterId", event.submitterId());
             versionLabel(event.versionId(), body);
             String json = toJson(body);
-            List<String> admins = recipientResolver.resolveNamespaceAdmins(event.namespaceId());
-            for (String admin : admins.stream().distinct().toList()) {
-                notificationService.create(admin, NotificationCategory.REVIEW,
+            java.util.Set<String> recipients = new java.util.LinkedHashSet<>(
+                    recipientResolver.resolveNamespaceAdmins(event.namespaceId()));
+            // Assigned reviewers decide the request, so each active designated reviewer is
+            // notified as well. The actor never notifies themselves (a self-assigned owner
+            // already submitted and must not be pinged twice for the same task).
+            java.util.Set<String> reviewerUserIds = designatedReviewPolicy != null
+                    ? designatedReviewPolicy.activeReviewers(event.skillId()).stream()
+                            .map(com.iflytek.skillhub.domain.review.SkillReviewerAssignment::getReviewerUserId)
+                            .filter(java.util.Objects::nonNull)
+                            .collect(java.util.stream.Collectors.toSet())
+                    : java.util.Set.of();
+            recipients.remove(event.submitterId());
+            reviewerUserIds.stream()
+                    .filter(reviewer -> !reviewer.equals(event.submitterId()))
+                    .forEach(recipients::add);
+            for (String recipient : recipients) {
+                notificationService.create(recipient, NotificationCategory.REVIEW,
                         "REVIEW_SUBMITTED", title, json, "REVIEW", event.reviewId(), event.eventId(), event.occurredAt());
             }
         });

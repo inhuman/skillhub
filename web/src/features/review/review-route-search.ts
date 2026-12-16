@@ -15,6 +15,8 @@ export interface ReviewRouteSearch {
   sortDirection?: 'ASC' | 'DESC'
   page?: number
   type?: 'skill' | 'profile' | 'sync'
+  /** Trusted internal return path for entries that open a review from outside the queue. */
+  returnTo?: string
 }
 
 /** Preserve queue context while keeping detail returns on a fixed, trusted route. */
@@ -29,14 +31,19 @@ export function validateReviewSearch(search: Record<string, unknown>): ReviewRou
     snapshotId: Number.isSafeInteger(Number(search.snapshotId)) && Number(search.snapshotId) > 0 ? Number(search.snapshotId) : undefined,
     groupPage: Number.isSafeInteger(Number(search.groupPage)) && Number(search.groupPage) >= 0 ? Number(search.groupPage) : undefined,
     type: search.type === 'skill' || search.type === 'profile' || search.type === 'sync' ? search.type : undefined,
+    returnTo: typeof search.returnTo === 'string' && search.returnTo.startsWith('/')
+      && !search.returnTo.startsWith('//') ? search.returnTo.slice(0, 300) || undefined : undefined,
   }
 }
 
 export function buildReviewReturnPath(search: Record<string, unknown>, namespaceSlug?: string): string {
   const normalized = validateReviewSearch({ ...search, namespace: search.namespace ?? namespaceSlug })
+  if (normalized.returnTo) {
+    return normalized.returnTo
+  }
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(normalized)) {
-    if (value !== undefined && key !== 'snapshotId') params.set(key, String(value))
+    if (value !== undefined && key !== 'snapshotId' && key !== 'returnTo') params.set(key, String(value))
   }
   const path = normalized.snapshotId ? `/dashboard/reviews/repositories/${normalized.snapshotId}` : '/dashboard/reviews'
   return `${path}${params.size ? `?${params.toString()}` : ''}`

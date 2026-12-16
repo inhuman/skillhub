@@ -3249,7 +3249,7 @@
     "pendingReviewSectionDescription": "v{{pendingVersion}} is currently under review. The public and installable version remains v{{publishedVersion}}.",
     "pendingReviewVersionLabel": "Pending version",
     "pendingReviewStatusLabel": "Review status",
-    "pendingReviewStatusValue": "In review",
+    "pendingReviewStatusValue": "In review","pendingReviewNoPublishedVersion": "no published version yet","pendingReviewOpenReview": "Open the review request",
     "lifecyclePublicVersionLabel": "Current public version",
     "lifecycleNoPublishedVersion": "No published version",
     "lifecyclePendingVersionLabel": "Pending review version",

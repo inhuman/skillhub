@@ -157,6 +157,7 @@ public class SkillController extends BaseApiController {
                 toLifecycleVersion(detail.ownerPreviewVersion()),
                 detail.ownerPreviewReviewComment(),
                 detail.resolutionMode(),
+                detail.pendingReviewTaskId(),
                 memberOfSuites.items().stream()
                         .filter(SkillSuiteReferenceResponse::currentSkillEntry)
                         .toList(),

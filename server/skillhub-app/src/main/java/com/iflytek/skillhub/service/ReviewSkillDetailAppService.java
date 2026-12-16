@@ -151,9 +151,10 @@ public class ReviewSkillDetailAppService {
                 toLifecycleVersion(snapshot.activeVersion()),
                 null,
                 "REVIEW_TASK",
+                null,
                 List.of(),
                 new PageResponse<>(List.of(), 0, 0, 20),
-                SkillAvatarUrls.current(snapshot.skill(), context.namespace().getSlug()), false, null
+                SkillAvatarUrls.current(snapshot.skill(), context.namespace().getSlug()), false, null, null
         );
 
         List<SkillVersionResponse> versions = snapshot.versions().stream()

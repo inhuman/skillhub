@@ -7,6 +7,7 @@ import com.iflytek.skillhub.domain.namespace.NamespaceRole;
 import com.iflytek.skillhub.domain.namespace.NamespaceStatus;
 import com.iflytek.skillhub.domain.namespace.NamespaceType;
 import com.iflytek.skillhub.domain.review.PromotionRequestRepository;
+import com.iflytek.skillhub.domain.review.ReviewTask;
 import com.iflytek.skillhub.domain.review.ReviewTaskRepository;
 import com.iflytek.skillhub.domain.review.ReviewTaskStatus;
 import com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException;
@@ -125,6 +126,7 @@ public class SkillQueryService {
             SkillLifecycleProjectionService.VersionProjection ownerPreviewVersion,
             String ownerPreviewReviewComment,
             String resolutionMode,
+            Long pendingReviewTaskId,
             Long activeAvatarId,
             SkillVisibility activeAvatarAudience
 ,
@@ -158,7 +160,7 @@ public class SkillQueryService {
             String resolutionMode,
             Long activeAvatarId,
             SkillVisibility activeAvatarAudience) {
-            this(id, slug, displayName, ownerId, ownerDisplayName, summary, visibility, status, downloadCount, starCount, subscriptionCount, ratingAvg, ratingCount, hidden, namespaceId, createdAt, updatedAt, canManageLifecycle, canSubmitPromotion, canInteract, canReport, headlineVersion, publishedVersion, ownerPreviewVersion, ownerPreviewReviewComment, resolutionMode, activeAvatarId, activeAvatarAudience, false);
+            this(id, slug, displayName, ownerId, ownerDisplayName, summary, visibility, status, downloadCount, starCount, subscriptionCount, ratingAvg, ratingCount, hidden, namespaceId, createdAt, updatedAt, canManageLifecycle, canSubmitPromotion, canInteract, canReport, headlineVersion, publishedVersion, ownerPreviewVersion, ownerPreviewReviewComment, resolutionMode, null, activeAvatarId, activeAvatarAudience, false);
         }
     }
 
@@ -303,10 +305,29 @@ public class SkillQueryService {
                 ownerPreviewVersion,
                 ownerPreviewReviewComment,
                 projection.resolutionMode().name(),
+                resolvePendingReviewTaskId(ownerPreviewVersion),
                 skill.getActiveAvatarId(),
                 skill.getActiveAvatarAudience(),
                 ownerAccess.isReadOnly(skill, currentUserId, platformRoles)
         );
+    }
+
+    /**
+     * Id of the currently pending review task submitted for the owner-preview
+     * version, or null. Views need it to link straight to the review detail for
+     * the pending submission (the submitter and the assigned reviewers may have no
+     * other entry into the review center, e.g. a first publication has no
+     * published version yet).
+     */
+    public Long resolvePendingReviewTaskId(
+            SkillLifecycleProjectionService.VersionProjection ownerPreviewVersion) {
+        if (ownerPreviewVersion == null || !"PENDING_REVIEW".equals(ownerPreviewVersion.status())) {
+            return null;
+        }
+        return reviewTaskRepository.findBySkillVersionIdAndStatus(
+                        ownerPreviewVersion.id(), ReviewTaskStatus.PENDING)
+                .map(ReviewTask::getId)
+                .orElse(null);
     }
 
     public SkillDetailDTO getSkillDetail(

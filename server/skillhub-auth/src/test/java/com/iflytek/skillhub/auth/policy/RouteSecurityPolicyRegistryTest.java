@@ -83,7 +83,7 @@ class RouteSecurityPolicyRegistryTest {
     @Test
     void reviewerSelfAssignmentRoutesAreAuthenticatedAndSessionOnlyForEveryTokenScope() {
         for (String prefix : List.of("/api/v1", "/api/web")) {
-            for (String method : List.of("POST", "DELETE")) {
+            for (String method : List.of("GET", "POST", "DELETE")) {
                 String route = prefix + "/skills/id/101/reviewers/self";
                 assertEquals(RouteSecurityPolicyRegistry.AccessLevel.AUTHENTICATED,
                         registry.accessLevel(method, route));

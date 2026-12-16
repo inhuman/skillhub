@@ -151,6 +151,50 @@ class NotificationEventListenerTest {
     }
 
     @Test
+    void onReviewSubmitted_shouldAlsoDispatchToActiveAssignedReviewers() throws Exception {
+        Skill skill = mockSkill(1L);
+        when(skillRepository.findById(1L)).thenReturn(Optional.of(skill));
+        mockNamespace();
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+        when(recipientResolver.resolveNamespaceAdmins(5L)).thenReturn(List.of("admin-1"));
+        com.iflytek.skillhub.domain.review.SkillReviewerAssignment assigned = org.mockito.Mockito.mock(
+                com.iflytek.skillhub.domain.review.SkillReviewerAssignment.class);
+        when(assigned.getReviewerUserId()).thenReturn("designated-1");
+        com.iflytek.skillhub.domain.review.DesignatedReviewPolicy policy = org.mockito.Mockito.mock(
+                com.iflytek.skillhub.domain.review.DesignatedReviewPolicy.class);
+        when(policy.activeReviewers(1L)).thenReturn(List.of(assigned));
+        listener.setDesignatedReviewPolicy(policy);
+
+        listener.onReviewSubmitted(new ReviewSubmittedEvent(100L, 1L, 10L, "submitter-1", 5L));
+
+        verify(notificationService).create(eq("designated-1"), eq(NotificationCategory.REVIEW),
+                anyString(), anyString(), anyString(), eq("REVIEW"), eq(100L), anyString(), any(java.time.Instant.class));
+        // The admin remains a recipient; the reviewer was notified once and is not duplicated.
+        verify(notificationService, times(2)).create(anyString(), eq(NotificationCategory.REVIEW),
+                eq("REVIEW_SUBMITTED"), anyString(), anyString(), eq("REVIEW"), eq(100L), anyString(), any(java.time.Instant.class));
+    }
+
+    @Test
+    void onReviewSubmitted_shouldNeverNotifyTheSubmitterAboutTheirOwnReview() throws Exception {
+        Skill skill = mockSkill(1L);
+        when(skillRepository.findById(1L)).thenReturn(Optional.of(skill));
+        mockNamespace();
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+        when(recipientResolver.resolveNamespaceAdmins(5L)).thenReturn(List.of("submitter-1"));
+        com.iflytek.skillhub.domain.review.SkillReviewerAssignment assigned = org.mockito.Mockito.mock(
+                com.iflytek.skillhub.domain.review.SkillReviewerAssignment.class);
+        when(assigned.getReviewerUserId()).thenReturn("submitter-1");
+        com.iflytek.skillhub.domain.review.DesignatedReviewPolicy policy = org.mockito.Mockito.mock(
+                com.iflytek.skillhub.domain.review.DesignatedReviewPolicy.class);
+        when(policy.activeReviewers(1L)).thenReturn(List.of(assigned));
+        listener.setDesignatedReviewPolicy(policy);
+
+        listener.onReviewSubmitted(new ReviewSubmittedEvent(100L, 1L, 10L, "submitter-1", 5L));
+
+        verify(notificationService, never()).create(eq("submitter-1"), any(), any(), any(), any(), any(), any(), anyString(), any(java.time.Instant.class));
+    }
+
+    @Test
     void onProfileReviewSubmitted_shouldDispatchToPlatformUserAdmins() throws Exception {
         when(objectMapper.writeValueAsString(any())).thenReturn("{}");
         when(recipientResolver.resolvePlatformUserAdmins())

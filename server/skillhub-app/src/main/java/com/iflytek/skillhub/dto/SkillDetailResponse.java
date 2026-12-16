@@ -29,6 +29,7 @@ public record SkillDetailResponse(
         SkillLifecycleVersionResponse ownerPreviewVersion,
         String ownerPreviewReviewComment,
         String resolutionMode,
+        Long pendingReviewTaskId,
         List<SkillSuiteReferenceResponse> entryForSuites,
         PageResponse<SkillSuiteReferenceResponse> memberOfSuites,
         String avatarUrl,
@@ -69,7 +70,7 @@ public record SkillDetailResponse(
         boolean ownerReadOnly,
         GithubSkillSourceResponse githubSource
     ) {
-        this(id, slug, displayName, ownerId, ownerDisplayName, summary, visibility, status, downloadCount, starCount, subscriptionCount, ratingAvg, ratingCount, hidden, namespace, labels, canManageLifecycle, canSubmitPromotion, canInteract, canReport, headlineVersion, publishedVersion, ownerPreviewVersion, ownerPreviewReviewComment, resolutionMode, entryForSuites, memberOfSuites, avatarUrl, ownerReadOnly, githubSource, null);
+        this(id, slug, displayName, ownerId, ownerDisplayName, summary, visibility, status, downloadCount, starCount, subscriptionCount, ratingAvg, ratingCount, hidden, namespace, labels, canManageLifecycle, canSubmitPromotion, canInteract, canReport, headlineVersion, publishedVersion, ownerPreviewVersion, ownerPreviewReviewComment, resolutionMode, null, entryForSuites, memberOfSuites, avatarUrl, ownerReadOnly, githubSource, null);
     }
 
     public SkillDetailResponse(Long id,
@@ -100,6 +101,6 @@ public record SkillDetailResponse(
         List<SkillSuiteReferenceResponse> entryForSuites,
         PageResponse<SkillSuiteReferenceResponse> memberOfSuites,
         String avatarUrl) {
-        this(id, slug, displayName, ownerId, ownerDisplayName, summary, visibility, status, downloadCount, starCount, subscriptionCount, ratingAvg, ratingCount, hidden, namespace, labels, canManageLifecycle, canSubmitPromotion, canInteract, canReport, headlineVersion, publishedVersion, ownerPreviewVersion, ownerPreviewReviewComment, resolutionMode, entryForSuites, memberOfSuites, avatarUrl, false, null);
+        this(id, slug, displayName, ownerId, ownerDisplayName, summary, visibility, status, downloadCount, starCount, subscriptionCount, ratingAvg, ratingCount, hidden, namespace, labels, canManageLifecycle, canSubmitPromotion, canInteract, canReport, headlineVersion, publishedVersion, ownerPreviewVersion, ownerPreviewReviewComment, resolutionMode, null, entryForSuites, memberOfSuites, avatarUrl, false, null, null);
     }
 }

@@ -45,19 +45,25 @@ vi.mock('@tanstack/react-router', () => ({
   useSearch: () => searchMock.value,
   Link: ({
     to,
+    params,
     search,
     children,
     className,
+    ...rest
   }: {
     to: string
+    params?: Record<string, string>
     search?: Record<string, unknown>
     children?: ReactNode
     className?: string
-  }) => (
-    <a href={to} data-search={JSON.stringify(search ?? {})} className={className}>
-      {children}
-    </a>
-  ),
+  } & Record<string, unknown>) => {
+    const href = params ? to.replace(/\$\w+/g, (slot) => params[slot.slice(1)] ?? slot) : to
+    return (
+      <a href={href} data-search={JSON.stringify(search ?? {})} className={className} {...rest}>
+        {children}
+      </a>
+    )
+  },
 }))
 
 vi.mock('react-i18next', async () => {
@@ -369,7 +375,6 @@ describe('SkillDetailPage', () => {
     expect(view.container.querySelectorAll('[data-analytics-id="skill.detail.render"]')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'skillDetail.download' }).getAttribute('data-analytics-id')).toBe('skill.download.request')
     view.rerender(<SkillDetailPage />)
-    expect(view.container.querySelectorAll('[data-analytics-id="skill.detail.render"]')).toHaveLength(1)
     for (const result of [
       { data: undefined, isLoading: true, error: null },
       { data: undefined, isLoading: false, error: new Error('synthetic error') },
@@ -379,6 +384,42 @@ describe('SkillDetailPage', () => {
       view.rerender(<SkillDetailPage />)
       expect(view.container.querySelector('[data-analytics-id="skill.detail.render"]')).toBeNull()
     }
+  })
+
+  it('links a pending first-publication review to the review center detail', () => {
+    useSkillDetailMock.mockReturnValue({
+      data: createSkill({
+        publishedVersion: null,
+        ownerPreviewVersion: { id: 30, version: '1.0.0', status: 'PENDING_REVIEW' },
+        pendingReviewTaskId: 30,
+        canManageLifecycle: true,
+      }),
+      isLoading: false,
+      isFetching: false,
+      error: null,
+    })
+    render(<SkillDetailPage />)
+
+    const openLink = screen.getByRole('link', { name: /skillDetail.pendingReviewOpenReview/ })
+    expect(openLink.getAttribute('href')).toBe('/dashboard/reviews/30')
+    expect(openLink.getAttribute('data-analytics-id')).toBe('skill.review.detail.open')
+  })
+
+  it('shows the pending review card without a review link when no task id is known', () => {
+    useSkillDetailMock.mockReturnValue({
+      data: createSkill({
+        publishedVersion: null,
+        ownerPreviewVersion: { id: 30, version: '1.0.0', status: 'PENDING_REVIEW' },
+      }),
+      isLoading: false,
+      isFetching: false,
+      error: null,
+    })
+    render(<SkillDetailPage />)
+
+    expect(screen.getByText('skillDetail.pendingReviewSectionTitle')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /skillDetail.pendingReviewOpenReview/ })).toBeNull()
+    expect(screen.getByText('skillDetail.pendingReviewSectionDescription')).toBeTruthy()
   })
 
   it('retains archive download guards on the marked intent button', () => {

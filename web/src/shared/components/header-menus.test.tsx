@@ -8,6 +8,8 @@ import { NotificationBell } from '@/features/notification/notification-bell'
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('@/api/client', () => ({ authApi: { logout: vi.fn() } }))
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({}) }))
+vi.mock('@/shared/hooks/use-namespace-queries', () => ({ useMyNamespaces: () => ({ data: [] }) }))
+vi.mock('@/features/review/use-review-scopes', () => ({ useReviewScopes: () => ({ data: undefined, isSuccess: false }) }))
 vi.mock('@tanstack/react-router', () => ({ Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => <a href={to} {...props}>{children}</a> }))
 vi.mock('@/features/auth/use-auth', () => ({ useAuth: () => ({ user: { userId: 'local-admin' } }) }))
 vi.mock('@/features/notification/use-notifications', () => ({ useUnreadCount: () => ({ data: { count: 0 } }) }))

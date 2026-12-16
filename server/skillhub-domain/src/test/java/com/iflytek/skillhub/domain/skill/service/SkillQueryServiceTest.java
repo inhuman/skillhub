@@ -191,6 +191,67 @@ class SkillQueryServiceTest {
         verifyNoInteractions(members);
     }
 
+    @Test
+    void testGetSkillDetail_ExposesPendingReviewTaskIdForPendingOwnerPreview() throws Exception {
+        String namespaceSlug = "test-ns";
+        String skillSlug = "test-skill";
+        String userId = "user-100";
+        Map<Long, NamespaceRole> userNsRoles = Map.of(1L, NamespaceRole.MEMBER);
+
+        Namespace namespace = new Namespace(namespaceSlug, "Test NS", "user-1");
+        setId(namespace, 1L);
+        Skill skill = new Skill(1L, skillSlug, userId, SkillVisibility.PUBLIC);
+        setId(skill, 1L);
+        skill.setDisplayName("Test Skill");
+        skill.setLatestVersionId(10L);
+
+        SkillVersion pending = new SkillVersion(1L, "2.0.0", userId);
+        setId(pending, 10L);
+        pending.setStatus(SkillVersionStatus.PENDING_REVIEW);
+
+        ReviewTask review = new ReviewTask(10L, 1L, 1L, "2.0.0", userId);
+        setField(review, "id", 30L);
+        review.setStatus(ReviewTaskStatus.PENDING);
+
+        when(namespaceRepository.findBySlug(namespaceSlug)).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, skillSlug)).thenReturn(List.of(skill));
+        when(skillVersionRepository.findById(10L)).thenReturn(Optional.of(pending));
+        when(skillVersionRepository.findBySkillId(1L)).thenReturn(List.of(pending));
+        when(userAccountRepository.findById(userId)).thenReturn(Optional.of(new UserAccount(userId, "Alice", "alice@example.com", null)));
+        when(reviewTaskRepository.findBySkillVersionIdAndStatus(10L, ReviewTaskStatus.PENDING)).thenReturn(Optional.of(review));
+
+        SkillQueryService.SkillDetailDTO result = service.getSkillDetail(namespaceSlug, skillSlug, userId, userNsRoles);
+
+        assertEquals(30L, result.pendingReviewTaskId());
+    }
+
+    @Test
+    void testGetSkillDetail_PendingReviewTaskIdNullWithoutPendingOwnerPreview() throws Exception {
+        String namespaceSlug = "test-ns";
+        String skillSlug = "test-skill";
+        String userId = "user-100";
+
+        Namespace namespace = new Namespace(namespaceSlug, "Test NS", "user-1");
+        setId(namespace, 1L);
+        Skill skill = new Skill(1L, skillSlug, userId, SkillVisibility.PUBLIC);
+        setId(skill, 1L);
+        skill.setLatestVersionId(10L);
+
+        SkillVersion published = new SkillVersion(1L, "1.0.0", userId);
+        setId(published, 10L);
+        published.setStatus(SkillVersionStatus.PUBLISHED);
+
+        when(namespaceRepository.findBySlug(namespaceSlug)).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(1L, skillSlug)).thenReturn(List.of(skill));
+        when(skillVersionRepository.findById(10L)).thenReturn(Optional.of(published));
+        when(userAccountRepository.findById(userId)).thenReturn(Optional.of(new UserAccount(userId, "Alice", "alice@example.com", null)));
+
+        SkillQueryService.SkillDetailDTO result = service.getSkillDetail(namespaceSlug, skillSlug, userId, Map.of(1L, NamespaceRole.MEMBER));
+
+        assertNull(result.pendingReviewTaskId());
+        verify(reviewTaskRepository, never()).findBySkillVersionIdAndStatus(any(), any());
+    }
+
     private void setField(Object target, String name, Object value) throws Exception {
         Field field = target.getClass().getDeclaredField(name);
         field.setAccessible(true);

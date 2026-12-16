@@ -16,7 +16,8 @@ import { syncDocumentLanguage } from '@/shared/lib/document-language'
 import { DashboardSidebar, SIDEBAR_GROUPS } from '@/pages/dashboard'
 import { canViewGovernanceCenter } from '@/shared/lib/governance-access'
 import { useMyNamespaces } from '@/shared/hooks/use-namespace-queries'
-import { canAccessReviewCenter } from '@/features/review/review-paths'
+import { canAccessGlobalReviewCenter, canAccessReviewCenter, canManageNamespaceReviews } from '@/features/review/review-paths'
+import { useReviewScopes } from '@/features/review/use-review-scopes'
 import { APP_HEADER_CONTENT_CLASS_NAME, getAppHeaderClassName } from './layout-header-style'
 import { APP_FRAME_CLASS_NAME } from '@/shared/lib/layout-frame'
 import { AUTH_ENTRY_PATHS, SPLIT_AUTH_PATHS, getAppMainContentLayout, resolveAppMainContentPathname } from './layout-main-content'
@@ -49,7 +50,15 @@ export function Layout() {
   const showSidebar = mainContentLayout.sidebarRowClassName !== undefined
   const governanceVisible = canViewGovernanceCenter(user?.platformRoles)
   const { data: managedNamespaces } = useMyNamespaces(Boolean(user) && showSidebar)
+  // An assigned-only reviewer may not be visible yet: the scopes route answers with the assigned
+  // scopes (server decides), and that is what grants the sidebar entry.
+  const reviewScopesQuery = useReviewScopes(
+    Boolean(user) && showSidebar
+      && !canAccessGlobalReviewCenter(user?.platformRoles)
+      && !(managedNamespaces ?? []).some((namespace) => namespace.type === 'TEAM' && canManageNamespaceReviews(namespace.currentUserRole)),
+  )
   const reviewVisible = canAccessReviewCenter(user?.platformRoles, managedNamespaces)
+    || Boolean(reviewScopesQuery.data && reviewScopesQuery.data.length > 0)
   const filteredDashboardGroups = SIDEBAR_GROUPS
     .map((group) => ({
       ...group,

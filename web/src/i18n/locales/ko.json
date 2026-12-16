@@ -3233,7 +3233,7 @@
     "pendingReviewSectionDescription": "v{{pendingVersion}}은 현재 검토 중입니다. 공개 및 설치 가능한 버전은 계속 v{{publishedVersion}}입니다.",
     "pendingReviewVersionLabel": "대기 버전",
     "pendingReviewStatusLabel": "검토 상태",
-    "pendingReviewStatusValue": "검토 중",
+    "pendingReviewStatusValue": "검토 중","pendingReviewNoPublishedVersion": "게시된 버전 없음","pendingReviewOpenReview": "검토 요청 열기",
     "lifecyclePublicVersionLabel": "현재 공개 버전",
     "lifecycleNoPublishedVersion": "게시된 버전 없음",
     "lifecyclePendingVersionLabel": "검토 대기 버전",
